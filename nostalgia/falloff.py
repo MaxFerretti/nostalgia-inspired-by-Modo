@@ -21,7 +21,8 @@ from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProp
 from bpy_extras import view3d_utils
 from mathutils import Matrix, Vector, geometry
 
-from . import workplane
+from . import handles, workplane
+from .prefs import get_prefs
 
 FALLOFF_TYPES = (
     ('NONE', "None", "No falloff: tools affect the selection uniformly", 'X', 0),
@@ -190,7 +191,8 @@ def compute_weights(settings, points, selected, bm=None):
             distance = selection_step_distance(bm, steps)
             raw = np.where(distance >= 0, 1.0 - distance / (steps + 1.0), 0.0)
     else:
-        raw = np.ones(count)
+        # No falloff (or Element, handled by Blender): exactly the selection.
+        return selected.astype(float)
 
     weights = apply_shape(raw, settings.shape)
     if settings.invert and kind != 'SELECTION':
@@ -219,12 +221,17 @@ def _rotate_points(points, pivot, axis, angles):
     return pivot + v * cos + k_cross_v * sin + k[None, :] * k_dot_v * (1.0 - cos)
 
 
-def transform_points(points, weights, mode, pivot, delta, axis, angle, factor):
+def transform_points(points, weights, mode, pivot, delta, axis, angle, factor, axial=False):
+    """Weighted transform. With axial=True, SCALE only stretches along `axis`."""
     if mode == 'MOVE':
         return points + weights[:, None] * delta
     if mode == 'ROTATE':
         return _rotate_points(points, pivot, axis, angle * weights)
     scales = 1.0 + (factor - 1.0) * weights
+    if axial:
+        k = axis / max(np.linalg.norm(axis), EPSILON)
+        along = (points - pivot) @ k
+        return points + k[None, :] * (along * (scales - 1.0))[:, None]
     return pivot + (points - pivot) * scales[:, None]
 
 
@@ -260,8 +267,8 @@ class MeshTarget:
             verts[int(index)].co = co
         bmesh.update_edit_mesh(self.ob.data, loop_triangles=False, destructive=False)
 
-    def apply(self, mode, pivot, delta, axis, angle, factor):
-        result = transform_points(self.original, self.weights, mode, pivot, delta, axis, angle, factor)
+    def apply(self, mode, pivot, delta, axis, angle, factor, axial=False):
+        result = transform_points(self.original, self.weights, mode, pivot, delta, axis, angle, factor, axial)
         self._write(result)
 
     def restore(self):
@@ -286,7 +293,7 @@ class ObjectTarget:
         self.matrices = [ob.matrix_world.copy() for ob in self.objects]
         points = np.array([m.translation[:] for m in self.matrices], dtype=float).reshape(-1, 3)
         selected = np.ones(len(points), dtype=bool)
-        weights = compute_weights(settings, points, np.zeros(len(points), dtype=bool))
+        weights = compute_weights(settings, points, selected)
         if settings.type == 'SELECTION':
             weights = np.ones(len(points))
         self.indices = np.nonzero(weights > 0.0)[0]
@@ -298,9 +305,9 @@ class ObjectTarget:
     def count(self):
         return len(self.indices)
 
-    def apply(self, mode, pivot, delta, axis, angle, factor):
-        result = transform_points(self.original, self.weights, mode, pivot, delta, axis, angle, factor)
-        axis_vector = Vector(axis)
+    def apply(self, mode, pivot, delta, axis, angle, factor, axial=False):
+        result = transform_points(self.original, self.weights, mode, pivot, delta, axis, angle, factor, axial)
+        axis_vector = Vector(axis).normalized()
         for slot, index in enumerate(self.indices):
             ob = self.objects[int(index)]
             original = self.matrices[int(index)]
@@ -308,6 +315,13 @@ class ObjectTarget:
             basis = original.to_3x3()
             if mode == 'ROTATE':
                 basis = Matrix.Rotation(angle * weight, 3, axis_vector) @ basis
+            elif mode == 'SCALE' and axial:
+                stretch = Matrix.Identity(3)
+                outer = Matrix([[axis_vector[r] * axis_vector[c] for c in range(3)] for r in range(3)])
+                for r in range(3):
+                    for c in range(3):
+                        stretch[r][c] += (factor - 1.0) * weight * outer[r][c]
+                basis = stretch @ basis
             elif mode == 'SCALE':
                 basis = basis * (1.0 + (factor - 1.0) * weight)
             matrix = basis.to_4x4()
@@ -585,9 +599,9 @@ class NST_OT_falloff_place(bpy.types.Operator):
 
 
 class NST_OT_falloff_transform(bpy.types.Operator):
-    """Move / Rotate / Scale weighted by the active falloff"""
+    """Move / Rotate / Scale, weighted by the active falloff (or the plain selection)"""
     bl_idname = "nostalgia.falloff_transform"
-    bl_label = "Falloff Transform"
+    bl_label = "Nostalgia Transform"
     bl_options = {'REGISTER', 'UNDO', 'BLOCKING', 'GRAB_CURSOR'}
 
     mode: EnumProperty(
@@ -599,8 +613,21 @@ class NST_OT_falloff_transform(bpy.types.Operator):
     angle: FloatProperty(name="Angle", subtype='ANGLE')
     factor: FloatProperty(name="Factor", default=1.0)
     axis: FloatVectorProperty(name="Axis", subtype='DIRECTION', default=(0.0, 0.0, 1.0))
+    axial: BoolProperty(name="Along Axis", description="Scale only along Axis")
     pivot: FloatVectorProperty(name="Pivot", subtype='TRANSLATION', unit='LENGTH')
     pivot_set: BoolProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    constraint: EnumProperty(
+        name="Constraint",
+        description="Axis of the active orientation to start constrained to (used by handles)",
+        items=(('NONE', "None", ""), ('X', "X", ""), ('Y', "Y", ""), ('Z', "Z", "")),
+        default='NONE',
+        options={'SKIP_SAVE'},
+    )
+    release_confirm: BoolProperty(
+        name="Confirm on Release",
+        description="Finish when the mouse button is released (used by handles)",
+        options={'SKIP_SAVE'},
+    )
 
     @classmethod
     def poll(cls, context):
@@ -621,15 +648,17 @@ class NST_OT_falloff_transform(bpy.types.Operator):
         delta = np.array(self.delta, dtype=float)
         axis = np.array(self.axis, dtype=float)
         for target in self._targets:
-            target.apply(self.mode, pivot, delta, axis, self.angle, self.factor)
+            target.apply(self.mode, pivot, delta, axis, self.angle, self.factor, self.axial)
+        handles.invalidate()
 
     def _restore(self):
         for target in self._targets:
             target.restore()
+        handles.invalidate()
 
     def execute(self, context):
         if not self._prepare(context):
-            self.report({'WARNING'}, "Nothing affected by the falloff")
+            self.report({'WARNING'}, "Nothing to transform")
             return {'CANCELLED'}
         self._apply()
         return {'FINISHED'}
@@ -644,8 +673,9 @@ class NST_OT_falloff_transform(bpy.types.Operator):
         self.delta = (0.0, 0.0, 0.0)
         self.angle = 0.0
         self.factor = 1.0
+        self.axial = False
         if not self._prepare(context):
-            self.report({'WARNING'}, "Nothing affected by the falloff")
+            self.report({'WARNING'}, "Nothing to transform")
             return {'CANCELLED'}
 
         self._region = region
@@ -654,12 +684,13 @@ class NST_OT_falloff_transform(bpy.types.Operator):
         pivot_2d = view3d_utils.location_3d_to_region_2d(region, rv3d, Vector(self.pivot))
         self._pivot_2d = pivot_2d if pivot_2d is not None else self._start
         self._view_axis = rv3d.view_rotation @ Vector((0.0, 0.0, 1.0))
-        self._constraint = None
+        self._constraint = None if self.constraint == 'NONE' else self.constraint
         self._accumulated = 0.0
         self._last_angle = self._screen_angle(self._start)
         self.axis = self._view_axis
 
         context.window_manager.modal_handler_add(self)
+        self._publish(context)
         self._header(context)
         return {'RUNNING_MODAL'}
 
@@ -673,8 +704,18 @@ class NST_OT_falloff_transform(bpy.types.Operator):
     def _constraint_vector(self, context):
         if self._constraint is None:
             return None
-        matrix = workplane.effective_matrix(context, self._rv3d)
-        return matrix.col["XYZ".index(self._constraint)].xyz.normalized()
+        matrix = handles.orientation_matrix(context, self._rv3d)
+        return matrix.col["XYZ".index(self._constraint)].normalized()
+
+    def _axis_parameter(self, coord, axis):
+        """Position along the line pivot + t*axis closest to the mouse ray."""
+        origin = view3d_utils.region_2d_to_origin_3d(self._region, self._rv3d, coord)
+        direction = view3d_utils.region_2d_to_vector_3d(self._region, self._rv3d, coord)
+        pivot = Vector(self.pivot)
+        closest = geometry.intersect_line_line(pivot, pivot + axis, origin, origin + direction)
+        if closest is None:
+            return None
+        return (closest[0] - pivot).dot(axis)
 
     def _update(self, context, event):
         mouse = self._mouse(event)
@@ -683,11 +724,18 @@ class NST_OT_falloff_transform(bpy.types.Operator):
 
         if self.mode == 'MOVE':
             pivot = Vector(self.pivot)
-            p0 = view3d_utils.region_2d_to_location_3d(self._region, self._rv3d, self._start, pivot)
-            p1 = view3d_utils.region_2d_to_location_3d(self._region, self._rv3d, mouse, pivot)
-            delta = p1 - p0
+            delta = None
             if constraint is not None:
-                delta = constraint * delta.dot(constraint)
+                t0 = self._axis_parameter(self._start, constraint)
+                t1 = self._axis_parameter(mouse, constraint)
+                if t0 is not None and t1 is not None:
+                    delta = constraint * (t1 - t0)
+            if delta is None:
+                p0 = view3d_utils.region_2d_to_location_3d(self._region, self._rv3d, self._start, pivot)
+                p1 = view3d_utils.region_2d_to_location_3d(self._region, self._rv3d, mouse, pivot)
+                delta = p1 - p0
+                if constraint is not None:
+                    delta = constraint * delta.dot(constraint)
             if snap:
                 step = context.scene.nostalgia_workplane.grid_size
                 delta = Vector([round(c / step) * step for c in delta])
@@ -715,9 +763,26 @@ class NST_OT_falloff_transform(bpy.types.Operator):
             if snap:
                 factor = round(factor * 10.0) / 10.0
             self.factor = factor
+            self.axial = constraint is not None
+            if constraint is not None:
+                self.axis = constraint
 
         self._apply()
+        self._publish(context)
         self._header(context)
+
+    def _publish(self, context):
+        handles.set_measure({
+            "region": self._region.as_pointer(),
+            "mode": self.mode,
+            "pivot": Vector(self.pivot),
+            "delta": Vector(self.delta),
+            "angle": self.angle,
+            "axis": Vector(self.axis),
+            "factor": self.factor,
+            "constraint": self._constraint,
+            "falloff": context.scene.nostalgia_falloff.type,
+        })
 
     def _header(self, context):
         axis = f" [{self._constraint}]" if self._constraint else ""
@@ -727,10 +792,16 @@ class NST_OT_falloff_transform(bpy.types.Operator):
             value = f"Angle: {math.degrees(self.angle):.2f}°"
         else:
             value = f"Scale: {self.factor:.4f}"
-        falloff = context.scene.nostalgia_falloff.type.title()
+        falloff = context.scene.nostalgia_falloff.type
+        label = "" if falloff in {'NONE', 'ELEMENT'} else f" ({falloff.title()} falloff)"
         context.area.header_text_set(
-            f"Falloff {self.mode.title()} ({falloff}){axis}  {value}   "
-            f"X/Y/Z: workplane axis · Ctrl: snap · LMB/Enter: confirm · RMB/Esc: cancel")
+            f"{self.mode.title()}{label}{axis}  {value}   "
+            f"X/Y/Z: constrain · Ctrl: snap · LMB/Enter: confirm · RMB/Esc: cancel")
+
+    def _finish(self, context):
+        handles.set_measure(None)
+        context.area.header_text_set(None)
+        context.area.tag_redraw()
 
     def modal(self, context, event):
         if event.type == 'MOUSEMOVE':
@@ -746,20 +817,24 @@ class NST_OT_falloff_transform(bpy.types.Operator):
             self._update(context, event)
             return {'RUNNING_MODAL'}
 
+        if self.release_confirm and event.type == 'LEFTMOUSE' and event.value == 'RELEASE':
+            self._finish(context)
+            return {'FINISHED'}
+
         if event.type in {'LEFTMOUSE', 'RET', 'NUMPAD_ENTER', 'SPACE'} and event.value == 'PRESS':
-            context.area.header_text_set(None)
+            self._finish(context)
             return {'FINISHED'}
 
         if event.type in {'RIGHTMOUSE', 'ESC'} and event.value == 'PRESS':
             self._restore()
-            context.area.header_text_set(None)
+            self._finish(context)
             return {'CANCELLED'}
 
         return {'RUNNING_MODAL'}
 
 
 class NST_OT_transform_tool(bpy.types.Operator):
-    """Modo transform tool: weighted by Linear/Radial/Selection falloff, native tool otherwise"""
+    """Modo transform tool (W / E / R / T): Nostalgia handles, falloff aware"""
     bl_idname = "nostalgia.transform_tool"
     bl_label = "Transform Tool"
 
@@ -777,10 +852,22 @@ class NST_OT_transform_tool(bpy.types.Operator):
         'TRANSFORM': "builtin.transform",
     }
 
+    def _uses_handles(self, context):
+        """Nostalgia handles, unless turned off or the falloff is Element
+        (Proportional Editing only works with Blender's own tools)."""
+        prefs = get_prefs(context)
+        if prefs is None or not prefs.use_nostalgia_handles:
+            return False
+        if context.scene.nostalgia_falloff.type == 'ELEMENT':
+            return False
+        return context.mode in handles.TOOL_MODES
+
     def invoke(self, context, event):
+        if self._uses_handles(context):
+            return self.execute(context)
         settings = context.scene.nostalgia_falloff
         in_viewport = context.area is not None and context.area.type == 'VIEW_3D'
-        if settings.type in CUSTOM_TYPES and in_viewport and context.mode in {'OBJECT', 'EDIT_MESH'}:
+        if settings.type in CUSTOM_TYPES and in_viewport and context.mode in handles.TOOL_MODES:
             mode = 'MOVE' if self.kind == 'TRANSFORM' else self.kind
             result = bpy.ops.nostalgia.falloff_transform('INVOKE_DEFAULT', mode=mode)
             if 'CANCELLED' in result:
@@ -789,7 +876,10 @@ class NST_OT_transform_tool(bpy.types.Operator):
         return self.execute(context)
 
     def execute(self, context):
-        bpy.ops.wm.tool_set_by_id(name=self._NATIVE[self.kind])
+        if self._uses_handles(context):
+            bpy.ops.wm.tool_set_by_id(name=handles.TOOL_IDS[self.kind], space_type='VIEW_3D')
+        else:
+            bpy.ops.wm.tool_set_by_id(name=self._NATIVE[self.kind], space_type='VIEW_3D')
         return {'FINISHED'}
 
 

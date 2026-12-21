@@ -13,6 +13,7 @@ from . import (
     action_center,
     draw,
     falloff,
+    handles,
     hosts,
     icons,
     itemlist,
@@ -30,6 +31,7 @@ _classes = (
     prefs.NST_AddonPreferences,
     *workplane.classes,
     *falloff.classes,
+    *handles.classes,
     *action_center.classes,
     *selection.classes,
     *primitives.classes,
@@ -56,6 +58,7 @@ def register():
 
     itemlist.register()
     hosts.register_properties()
+    handles.register()
 
     bpy.types.VIEW3D_HT_header.append(ui.draw_header)
     draw.register()
@@ -105,6 +108,7 @@ def unregister():
     draw.unregister()
     bpy.types.VIEW3D_HT_header.remove(ui.draw_header)
 
+    handles.unregister()
     hosts.unregister_properties()
     itemlist.unregister()
 

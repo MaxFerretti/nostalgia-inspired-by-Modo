@@ -38,12 +38,12 @@ BINDINGS = (
     # SubD
     Binding(OBJECT_NON_MODAL, "nostalgia.toggle_subd", 'TAB', NONE, {}, "Toggle SubD"),
 
-    # Transform tools: native persistent tools, or falloff-weighted drag when
-    # a Linear/Radial/Selection falloff is active.
-    Binding(VIEWPORT, "nostalgia.transform_tool", 'W', NONE, {"kind": 'MOVE'}, "Move (falloff aware)"),
-    Binding(VIEWPORT, "nostalgia.transform_tool", 'E', NONE, {"kind": 'ROTATE'}, "Rotate (falloff aware)"),
-    Binding(VIEWPORT, "nostalgia.transform_tool", 'R', NONE, {"kind": 'SCALE'}, "Scale (falloff aware)"),
-    Binding(VIEWPORT, "nostalgia.transform_tool", 'Y', NONE, {"kind": 'TRANSFORM'}, "Transform (falloff aware)"),
+    # Transform tools: Nostalgia handles (falloff aware, with measurements),
+    # or Blender's own tools if "Nostalgia Handles" is off.
+    Binding(VIEWPORT, "nostalgia.transform_tool", 'W', NONE, {"kind": 'MOVE'}, "Move handles"),
+    Binding(VIEWPORT, "nostalgia.transform_tool", 'E', NONE, {"kind": 'ROTATE'}, "Rotate handles"),
+    Binding(VIEWPORT, "nostalgia.transform_tool", 'R', NONE, {"kind": 'SCALE'}, "Scale handles"),
+    Binding(VIEWPORT, "nostalgia.transform_tool", 'T', NONE, {"kind": 'TRANSFORM'}, "Transform handles"),
     Binding(VIEWPORT, "wm.tool_set_by_id", 'Q', NONE, {"name": "builtin.select_box"}, "Drop tool"),
 
     # Navigation (Modo default: Alt + left mouse)

@@ -102,6 +102,19 @@ class NST_AddonPreferences(bpy.types.AddonPreferences):
                     "'Nostalgia Layout Log' text",
         default=True,
     )
+    use_nostalgia_handles: BoolProperty(
+        name="Nostalgia Handles",
+        description="W / E / R / T activate Nostalgia's Move, Rotate, Scale and Transform tools, "
+                    "whose handles follow the falloff. Off: Blender's own tools "
+                    "(Element falloff always uses Blender's tools)",
+        default=True,
+    )
+    advanced_handles: BoolProperty(
+        name="Advanced Handles",
+        description="While dragging a Nostalgia handle, show distance, per-axis offset, "
+                    "angle and scale in the viewport, like Modo's advanced tool handles",
+        default=True,
+    )
     sync_cursor: BoolProperty(
         name="Workplane drives 3D Cursor",
         description="Keep the 3D cursor on the workplane, so Blender's Add menu, "
@@ -156,6 +169,12 @@ class NST_AddonPreferences(bpy.types.AddonPreferences):
         row.operator("nostalgia.layout_rebuild", icon='FILE_REFRESH')
         row.operator("nostalgia.layout_remove", icon='TRASH')
         row.operator("nostalgia.layout_clear_log", icon='X')
+
+        col = layout.column(heading="Tools")
+        col.prop(self, "use_nostalgia_handles")
+        sub = col.column()
+        sub.active = self.use_nostalgia_handles
+        sub.prop(self, "advanced_handles")
 
         col = layout.column(heading="Workplane")
         col.prop(self, "sync_cursor")
