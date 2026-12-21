@@ -1,0 +1,20 @@
+schema_version = "1.0.0"
+
+id = "nostalgia"
+version = "0.2.0"
+name = "Nostalgia - Inspired by Modo"
+tagline = "A Blender 5.x plugin for people who still miss Modo"
+maintainer = "Max Ferretti"
+type = "add-on"
+
+website = "https://github.com/MaxFerretti/nostalgia-inspired-by-Modo"
+
+tags = ["3D View", "Modeling", "User Interface"]
+
+blender_version_min = "5.0.0"
+
+license = [
+  "SPDX:GPL-3.0-or-later",
+]
+
+[permissions]
