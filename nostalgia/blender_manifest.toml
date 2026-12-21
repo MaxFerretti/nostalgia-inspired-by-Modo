@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "nostalgia"
-version = "0.2.0"
+version = "0.3.0"
 name = "Nostalgia - Inspired by Modo"
 tagline = "A Blender 5.x plugin for people who still miss Modo"
 maintainer = "Max Ferretti"

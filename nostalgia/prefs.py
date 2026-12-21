@@ -20,15 +20,43 @@ def is_modo_mode(context=None):
     return prefs.modo_mode
 
 
-def _on_modo_mode_changed(self, context):
-    from . import keymaps, workplane
+def apply_mode(context, prefs):
+    """Make Blender match prefs.modo_mode: everything on, or everything back."""
+    from . import keymaps, layout, theme, workplane
 
-    if self.modo_mode:
+    if prefs.modo_mode:
         keymaps.register_keymaps()
+        if prefs.use_modo_theme:
+            theme.apply_theme(context)
+        if prefs.use_modo_layout:
+            layout.enter(context)
     else:
         keymaps.unregister_keymaps()
+        if theme.has_backup():
+            theme.restore_theme(context)
+        if prefs.use_modo_layout:
+            if prefs.remove_layout_on_leave:
+                layout.remove(context)
+            else:
+                layout.leave(context)
     workplane.apply_floor_visibility(context)
-    workplane.tag_redraw_all(context)
+    theme.redraw_all(context)
+
+
+def _on_modo_mode_changed(self, context):
+    apply_mode(context, self)
+
+
+def _on_use_theme_changed(self, context):
+    from . import theme
+
+    if not self.modo_mode:
+        return
+    if self.use_modo_theme:
+        theme.apply_theme(context)
+    elif theme.has_backup():
+        theme.restore_theme(context)
+    theme.redraw_all(context)
 
 
 def _on_display_changed(self, context):
@@ -47,6 +75,32 @@ class NST_AddonPreferences(bpy.types.AddonPreferences):
                     "When off, Blender behaves exactly as stock",
         default=False,
         update=_on_modo_mode_changed,
+    )
+    use_modo_theme: BoolProperty(
+        name="Modo Theme",
+        description="Nostalgia Mode on applies the Modo colors (your theme is saved first); "
+                    "off puts your theme back, whatever it is",
+        default=True,
+        update=_on_use_theme_changed,
+    )
+    use_modo_layout: BoolProperty(
+        name="Modo Layout",
+        description="Nostalgia Mode on builds and shows the Modo layout workspaces; "
+                    "off goes back to the Blender workspace used before",
+        default=True,
+    )
+    remove_layout_on_leave: BoolProperty(
+        name="Remove Layout When Off",
+        description="Nostalgia Mode off also removes the Modo workspaces from the file, "
+                    "so Blender's workspace tabs are exactly as before. "
+                    "They are rebuilt the next time Nostalgia is turned on",
+        default=True,
+    )
+    layout_log: BoolProperty(
+        name="Log Layout Build",
+        description="Write every layout build step to the console and to the "
+                    "'Nostalgia Layout Log' text",
+        default=True,
     )
     sync_cursor: BoolProperty(
         name="Workplane drives 3D Cursor",
@@ -87,6 +141,21 @@ class NST_AddonPreferences(bpy.types.AddonPreferences):
 
         layout = self.layout
         layout.prop(self, "modo_mode", toggle=True)
+
+        box = layout.box()
+        box.label(text="What Nostalgia Mode switches", icon='COLOR')
+        box.label(text="Hotkeys, menus, panels and the workplane grid always follow the switch.")
+        box.prop(self, "use_modo_theme")
+        box.prop(self, "use_modo_layout")
+        sub = box.column()
+        sub.active = self.use_modo_layout
+        sub.prop(self, "remove_layout_on_leave")
+        sub.prop(self, "layout_log")
+        box.operator("nostalgia.theme_restore", icon='LOOP_BACK')
+        row = box.row(align=True)
+        row.operator("nostalgia.layout_rebuild", icon='FILE_REFRESH')
+        row.operator("nostalgia.layout_remove", icon='TRASH')
+        row.operator("nostalgia.layout_clear_log", icon='X')
 
         col = layout.column(heading="Workplane")
         col.prop(self, "sync_cursor")

@@ -3,6 +3,7 @@
 
 import bpy
 
+from . import icons
 from .action_center import ACTION_CENTER_ITEMS
 from .falloff import FALLOFF_TYPES
 from .primitives import PRIMITIVES
@@ -17,8 +18,62 @@ def _draw_modo_toggle(layout, context):
                 icon='CHECKBOX_HLT' if prefs.modo_mode else 'CHECKBOX_DEHLT')
 
 
+# Workplane commands shared by the menu, the pie, the sidebar and the toolbox:
+# (operator, label, custom icon, properties)
+WORKPLANE_COMMANDS = (
+    ("nostalgia.workplane_align_selection", "Align to Selection", "wp_align_selection", {}),
+    ("nostalgia.workplane_align_view", "Align to View", "wp_align_view", {}),
+    ("nostalgia.workplane_from_cursor", "From 3D Cursor", "wp_from_cursor", {}),
+    ("nostalgia.workplane_lock_current", "Lock Current", "wp_lock", {}),
+    ("nostalgia.workplane_reset", "Reset", "wp_reset", {}),
+)
+WORKPLANE_ROTATIONS = (
+    ("nostalgia.workplane_transform", "Rotate 90° X", "wp_rotate", {"axis": 'X'}),
+    ("nostalgia.workplane_transform", "Rotate 90° Y", "wp_rotate", {"axis": 'Y'}),
+    ("nostalgia.workplane_transform", "Rotate 90° Z", "wp_rotate", {"axis": 'Z'}),
+)
+
+
+def workplane_button(layout, command, text=None):
+    idname, label, icon, props = command
+    op = layout.operator(idname, text=label if text is None else text, icon_value=icons.get(icon))
+    for key, value in props.items():
+        setattr(op, key, value)
+    return op
+
+
 def draw_header(self, context):
     _draw_modo_toggle(self.layout, context)
+    prefs = get_prefs(context)
+    if prefs is not None and prefs.modo_mode:
+        self.layout.menu("NST_MT_workplane", text="Workplane", icon_value=icons.get("workplane"))
+
+
+class NST_MT_workplane(bpy.types.Menu):
+    bl_label = "Workplane"
+    bl_idname = "NST_MT_workplane"
+
+    def draw(self, context):
+        layout = self.layout
+        wp = context.scene.nostalgia_workplane
+        state = "Locked" if wp.mode == 'LOCKED' else "Auto (follows view)"
+        layout.label(text=f"Workplane: {state}", icon_value=icons.get("workplane"))
+        layout.separator()
+        for command in WORKPLANE_COMMANDS:
+            workplane_button(layout, command)
+        layout.separator()
+        for command in WORKPLANE_ROTATIONS:
+            workplane_button(layout, command)
+        layout.operator_context = 'INVOKE_DEFAULT'
+        op = layout.operator("nostalgia.workplane_transform", text="Offset / Rotate...",
+                             icon_value=icons.get("wp_offset"))
+        op.use_dialog = True
+        layout.separator()
+        layout.prop(wp, "show_grid", icon_value=icons.get("wp_grid"))
+        layout.prop(wp, "grid_size")
+        layout.prop(wp, "grid_lines")
+        layout.separator()
+        layout.menu("NST_MT_add_primitive", icon='MESH_CUBE')
 
 
 class NST_MT_add_primitive(bpy.types.Menu):
@@ -39,14 +94,14 @@ class NST_MT_pie_workplane(bpy.types.Menu):
         wp = context.scene.nostalgia_workplane
         pie = self.layout.menu_pie()
         # Order: W, E, S, N, NW, NE, SW, SE
-        pie.operator("nostalgia.workplane_align_selection", text="Align to Selection", icon='RESTRICT_SELECT_OFF')
-        pie.operator("nostalgia.workplane_reset", text="Reset", icon='LOOP_BACK')
-        pie.operator("nostalgia.workplane_align_view", text="Align to View", icon='VIEW_CAMERA')
-        pie.operator("nostalgia.workplane_from_cursor", text="From 3D Cursor", icon='PIVOT_CURSOR')
-        pie.operator("nostalgia.workplane_lock_current", text="Lock Current", icon='LOCKED')
-        op = pie.operator("nostalgia.workplane_transform", text="Rotate 90° X", icon='DRIVER_ROTATIONAL_DIFFERENCE')
-        op.axis = 'X'
-        pie.prop(wp, "show_grid", icon='GRID')
+        commands = {c[2]: c for c in WORKPLANE_COMMANDS}
+        workplane_button(pie, commands["wp_align_selection"])
+        workplane_button(pie, commands["wp_reset"])
+        workplane_button(pie, commands["wp_align_view"])
+        workplane_button(pie, commands["wp_from_cursor"])
+        workplane_button(pie, commands["wp_lock"])
+        workplane_button(pie, WORKPLANE_ROTATIONS[0])
+        pie.prop(wp, "show_grid", icon_value=icons.get("wp_grid"))
         pie.menu("NST_MT_add_primitive", icon='MESH_CUBE')
 
 
@@ -76,21 +131,32 @@ class NST_MT_pie_falloff(bpy.types.Menu):
         pie.prop(settings, "invert", icon='ARROW_LEFTRIGHT')
 
 
+class _ModoOnlyPanel:
+    """Shown only while Nostalgia Mode is on."""
+
+    @classmethod
+    def poll(cls, context):
+        prefs = get_prefs(context)
+        return prefs is not None and prefs.modo_mode
+
+
 class NST_PT_main(bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "Nostalgia"
     bl_label = "Nostalgia"
+    bl_order = 0
 
     def draw(self, context):
         layout = self.layout
         _draw_modo_toggle(layout, context)
         prefs = get_prefs(context)
         if prefs is not None and not prefs.modo_mode:
-            layout.label(text="Blender mode: stock hotkeys", icon='INFO')
+            layout.label(text="Off: Blender as you set it up", icon='INFO')
+            layout.label(text="Turn on for Modo theme, layout and tools")
 
 
-class NST_PT_workplane(bpy.types.Panel):
+class NST_PT_workplane(_ModoOnlyPanel, bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "Nostalgia"
@@ -103,21 +169,17 @@ class NST_PT_workplane(bpy.types.Panel):
 
         row = layout.row()
         if wp.mode == 'LOCKED':
-            row.label(text="Locked", icon='LOCKED')
+            row.label(text="Locked", icon_value=icons.get("wp_lock"))
         else:
-            row.label(text="Auto (follows view)", icon='UNLOCKED')
+            row.label(text="Auto (follows view)", icon_value=icons.get("workplane"))
 
         col = layout.column(align=True)
-        col.operator("nostalgia.workplane_align_selection", icon='RESTRICT_SELECT_OFF')
-        col.operator("nostalgia.workplane_align_view", icon='VIEW_CAMERA')
-        col.operator("nostalgia.workplane_from_cursor", icon='PIVOT_CURSOR')
-        col.operator("nostalgia.workplane_lock_current", icon='LOCKED')
-        col.operator("nostalgia.workplane_reset", icon='LOOP_BACK')
+        for command in WORKPLANE_COMMANDS:
+            workplane_button(col, command)
 
         row = layout.row(align=True)
-        for axis in ('X', 'Y', 'Z'):
-            op = row.operator("nostalgia.workplane_transform", text=f"Rot {axis}")
-            op.axis = axis
+        for command in WORKPLANE_ROTATIONS:
+            workplane_button(row, command, text=command[3]["axis"])
 
         col = layout.column()
         col.prop(wp, "show_grid")
@@ -127,7 +189,7 @@ class NST_PT_workplane(bpy.types.Panel):
         sub.prop(wp, "grid_lines")
 
 
-class NST_PT_falloff(bpy.types.Panel):
+class NST_PT_falloff(_ModoOnlyPanel, bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "Nostalgia"
@@ -175,7 +237,7 @@ class NST_PT_falloff(bpy.types.Panel):
         col.prop(settings, "fit_on_set")
 
 
-class NST_PT_action_center(bpy.types.Panel):
+class NST_PT_action_center(_ModoOnlyPanel, bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "Nostalgia"
@@ -191,7 +253,7 @@ class NST_PT_action_center(bpy.types.Panel):
             op.center = key
 
 
-class NST_PT_modeling(bpy.types.Panel):
+class NST_PT_modeling(_ModoOnlyPanel, bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "Nostalgia"
@@ -214,6 +276,7 @@ class NST_PT_modeling(bpy.types.Panel):
 
 classes = (
     NST_MT_add_primitive,
+    NST_MT_workplane,
     NST_MT_pie_workplane,
     NST_MT_pie_action_center,
     NST_MT_pie_falloff,

@@ -487,6 +487,13 @@ class NST_OT_workplane_transform(bpy.types.Operator):
     angle: FloatProperty(name="Angle", subtype='ANGLE', default=1.5707963267948966)
     offset: FloatProperty(name="Offset", description="Move along the workplane normal",
                           subtype='DISTANCE', unit='LENGTH', default=0.0)
+    use_dialog: BoolProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def invoke(self, context, event):
+        if self.use_dialog:
+            self.angle = 0.0
+            return context.window_manager.invoke_props_dialog(self)
+        return self.execute(context)
 
     def execute(self, context):
         matrix = effective_matrix(context)

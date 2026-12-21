@@ -20,9 +20,11 @@ VIEWPORT = (("3D View", 'VIEW_3D'), ("Mesh", 'EMPTY'), ("Object Mode", 'EMPTY'))
 EDIT_MESH = (("Mesh", 'EMPTY'),)
 MODES = (("Mesh", 'EMPTY'), ("Object Mode", 'EMPTY'))
 OBJECT_NON_MODAL = (("Object Non-modal", 'EMPTY'),)
+OBJECT_MODE = (("Object Mode", 'EMPTY'),)
 
 ALT = {"alt": True}
 SHIFT = {"shift": True}
+CTRL = {"ctrl": True}
 NONE = {}
 
 BINDINGS = (
@@ -66,6 +68,10 @@ BINDINGS = (
     Binding(EDIT_MESH, "mesh.select_less", 'DOWN_ARROW', SHIFT, {}, "Contract selection"),
     Binding(EDIT_MESH, "mesh.select_linked", 'RIGHT_BRACKET', NONE, {}, "Select connected"),
     Binding(EDIT_MESH, "mesh.select_all", 'LEFT_BRACKET', NONE, {"action": 'INVERT'}, "Invert selection"),
+
+    # Item List
+    Binding(OBJECT_MODE, "nostalgia.item_group", 'G', CTRL, {}, "Group items"),
+    Binding(OBJECT_MODE, "nostalgia.item_ungroup", 'G', {"ctrl": True, "shift": True}, {}, "Ungroup"),
 
     # Pie menus
     Binding(VIEWPORT, "wm.call_menu_pie", 'W', {"ctrl": True, "shift": True},

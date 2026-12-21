@@ -1,0 +1,439 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Modo layout, built by script as Blender workspaces.
+
+Workspaces:
+  Model - toolbox | 3D viewport | Item List (top) / Properties (bottom)
+  UV    - UV editor | 3D viewport
+
+Blender applies workspace switches and area splits on the next event-loop
+pass, so the build runs as a queue of small steps, one per timer tick.
+
+Every step is logged to the system console and to the Text datablock
+"Nostalgia Layout Log", so a test run can be copied and sent back.
+"""
+
+import time
+
+import bpy
+
+from . import hosts
+from .prefs import get_prefs
+
+LAYOUT_KEY = "nostalgia_layout"
+LOG_TEXT = "Nostalgia Layout Log"
+TICK = 0.05
+MAX_WAIT_TICKS = 40
+
+# Each plan row: (part to split, direction, factor, role of left/bottom, role of right/top).
+# Roles: a host role, 'VIEW_3D', 'UV', or 'SPLIT:<part>' to split that part in a later row.
+MODEL_PLAN = (
+    ("ROOT", 'VERTICAL', 0.14, 'TOOLBOX', 'SPLIT:REST'),
+    ("REST", 'VERTICAL', 0.78, 'VIEW_3D', 'SPLIT:RIGHT'),
+    ("RIGHT", 'HORIZONTAL', 0.42, 'PROPERTIES', 'ITEMS'),
+)
+UV_PLAN = (
+    ("ROOT", 'VERTICAL', 0.5, 'UV', 'VIEW_3D'),
+)
+LAYOUTS = (
+    ("Model", MODEL_PLAN),
+    ("UV", UV_PLAN),
+)
+DEFAULT_LAYOUT = "Model"
+
+_builder = None
+_previous_workspace = ""
+
+
+# --------------------------------------------------------------------------
+# Logging
+# --------------------------------------------------------------------------
+
+def log(message):
+    prefs = get_prefs()
+    if prefs is not None and not prefs.layout_log:
+        return
+    line = f"[Nostalgia layout {time.strftime('%H:%M:%S')}] {message}"
+    print(line)
+    text = bpy.data.texts.get(LOG_TEXT)
+    if text is None:
+        text = bpy.data.texts.new(LOG_TEXT)
+    text.write(line + "\n")
+
+
+def _describe(area):
+    return f"{area.type}/{area.ui_type} x={area.x} y={area.y} w={area.width} h={area.height}"
+
+
+# --------------------------------------------------------------------------
+# Queries
+# --------------------------------------------------------------------------
+
+def nostalgia_workspaces():
+    return [ws for ws in bpy.data.workspaces if ws.get(LAYOUT_KEY)]
+
+
+def find_layout(name):
+    for ws in nostalgia_workspaces():
+        if ws.get(LAYOUT_KEY) == name:
+            return ws
+    return None
+
+
+def is_building():
+    return _builder is not None
+
+
+def _main_window():
+    wm = bpy.context.window_manager
+    if wm is None or not wm.windows:
+        return None
+    return wm.windows[0]
+
+
+def _fallback_workspace():
+    if _previous_workspace:
+        ws = bpy.data.workspaces.get(_previous_workspace)
+        if ws is not None and not ws.get(LAYOUT_KEY):
+            return ws
+    ws = bpy.data.workspaces.get("Layout")
+    if ws is not None:
+        return ws
+    for ws in bpy.data.workspaces:
+        if not ws.get(LAYOUT_KEY):
+            return ws
+    return None
+
+
+# --------------------------------------------------------------------------
+# Step runner
+# --------------------------------------------------------------------------
+
+class _Builder:
+    """Runs queued steps one per timer tick. A step returns True when done,
+    False to be retried on the next tick."""
+
+    def __init__(self, window, steps, label):
+        self.window = window
+        self.steps = list(steps)
+        self.label = label
+        self.waits = 0
+        self.state = {}
+
+    def tick(self):
+        global _builder
+        if not self.steps:
+            log(f"{self.label}: done")
+            _builder = None
+            return None
+        step = self.steps[0]
+        try:
+            finished = step(self)
+        except Exception as error:  # keep Blender usable whatever happens
+            log(f"{self.label}: step {step.__name__} failed: {error!r}")
+            _builder = None
+            return None
+        if finished:
+            self.steps.pop(0)
+            self.waits = 0
+        else:
+            self.waits += 1
+            if self.waits > MAX_WAIT_TICKS:
+                log(f"{self.label}: step {step.__name__} timed out")
+                _builder = None
+                return None
+        return TICK
+
+    def override(self, **kwargs):
+        screen = self.window.screen
+        return bpy.context.temp_override(window=self.window, screen=screen, **kwargs)
+
+
+def cancel():
+    """Stop a running build (its finished steps stay as they are)."""
+    global _builder
+    if _builder is None:
+        return
+    if bpy.app.timers.is_registered(_builder.tick):
+        bpy.app.timers.unregister(_builder.tick)
+    log(f"{_builder.label}: cancelled")
+    _builder = None
+
+
+def _start(window, steps, label, replace=False):
+    global _builder
+    if _builder is not None:
+        if not replace:
+            log(f"{label}: ignored, '{_builder.label}' still running")
+            return False
+        cancel()
+    _builder = _Builder(window, steps, label)
+    log(f"{label}: start")
+    bpy.app.timers.register(_builder.tick, first_interval=TICK)
+    return True
+
+
+# --------------------------------------------------------------------------
+# Steps
+# --------------------------------------------------------------------------
+
+def _step_remember_previous(builder):
+    global _previous_workspace
+    current = builder.window.workspace
+    if current is not None and not current.get(LAYOUT_KEY):
+        _previous_workspace = current.name
+        log(f"previous workspace: {current.name}")
+    return True
+
+
+def _make_duplicate_step(name):
+    def duplicate(builder):
+        before = {ws.as_pointer() for ws in bpy.data.workspaces}
+        with builder.override():
+            bpy.ops.workspace.duplicate()
+        created = [ws for ws in bpy.data.workspaces if ws.as_pointer() not in before]
+        if not created:
+            raise RuntimeError("workspace.duplicate created nothing")
+        ws = created[0]
+        ws.name = name
+        ws[LAYOUT_KEY] = name
+        builder.state["workspace"] = ws
+        builder.window.workspace = ws
+        log(f"{name}: workspace created ({ws.name})")
+        return True
+    duplicate.__name__ = f"duplicate_{name}"
+    return duplicate
+
+
+def _wait_active(builder):
+    ws = builder.state["workspace"]
+    if builder.window.workspace != ws:
+        return False
+    log(f"{ws.name}: active, screen has {len(builder.window.screen.areas)} areas")
+    return True
+
+
+def _close_extra_areas(builder):
+    screen = builder.window.screen
+    if len(screen.areas) <= 1:
+        area = screen.areas[0]
+        area.type = 'VIEW_3D'
+        builder.state["parts"] = {"ROOT": area}
+        log(f"single area: {_describe(area)}")
+        return True
+    smallest = min(screen.areas, key=lambda a: a.width * a.height)
+    with builder.override(area=smallest):
+        bpy.ops.screen.area_close()
+    return False
+
+
+def _make_split_step(part, direction, factor):
+    def split(builder):
+        screen = builder.window.screen
+        area = builder.state["parts"][part]
+        before = {a.as_pointer() for a in screen.areas}
+        with builder.override(area=area):
+            bpy.ops.screen.area_split(direction=direction, factor=factor)
+        created = [a for a in screen.areas if a.as_pointer() not in before]
+        if not created:
+            raise RuntimeError(f"area_split on {part} created nothing")
+        builder.state["pending"] = (part, area, created[0], direction)
+        return True
+    split.__name__ = f"split_{part}"
+    return split
+
+
+def _make_resolve_step(first_role, second_role):
+    def resolve(builder):
+        part, original, created, direction = builder.state.pop("pending")
+        pair = [original, created]
+        if direction == 'VERTICAL':
+            if original.x != created.x:
+                pair.sort(key=lambda a: a.x)
+            else:
+                log(f"{part}: geometry not updated, assuming original area is left")
+        else:
+            if original.y != created.y:
+                pair.sort(key=lambda a: a.y)
+            else:
+                log(f"{part}: geometry not updated, assuming original area is bottom")
+        first, second = pair
+        log(f"{part} {direction}: first={_describe(first)} | second={_describe(second)}")
+        _assign(builder, first, first_role)
+        _assign(builder, second, second_role)
+        return True
+    resolve.__name__ = "resolve"
+    return resolve
+
+
+def _assign(builder, area, role):
+    if role.startswith("SPLIT:"):
+        builder.state["parts"][role[6:]] = area
+        return
+    if role == 'VIEW_3D':
+        area.type = 'VIEW_3D'
+        space = area.spaces.active
+        space.show_region_toolbar = False
+        space.show_region_ui = False
+        return
+    if role == 'UV':
+        area.ui_type = 'UV'
+        return
+    hosts.setup_host_area(area, role)
+
+
+def _step_flip_toolbox(builder):
+    """Put the toolbox sidebar on the left edge, so its tabs sit on the outside like Modo's."""
+    for area in builder.window.screen.areas:
+        if area.type != 'NODE_EDITOR':
+            continue
+        tree = area.spaces.active.node_tree
+        if tree is None or tree.get(hosts.ROLE_KEY) != 'TOOLBOX':
+            continue
+        for region in area.regions:
+            if region.type == 'UI' and region.alignment == 'RIGHT':
+                with builder.override(area=area, region=region):
+                    bpy.ops.screen.region_flip()
+                log(f"toolbox sidebar flipped to the left ({_describe(area)})")
+    return True
+
+
+def _make_layout_steps(name, plan):
+    steps = [_make_duplicate_step(name), _wait_active, _close_extra_areas]
+    for part, direction, factor, first_role, second_role in plan:
+        steps.append(_make_split_step(part, direction, factor))
+        steps.append(_make_resolve_step(first_role, second_role))
+    if any('TOOLBOX' in (row[3], row[4]) for row in plan):
+        steps.append(_step_flip_toolbox)
+    return steps
+
+
+def _step_reorder(builder):
+    for name, _plan in reversed(LAYOUTS):
+        ws = find_layout(name)
+        if ws is None:
+            continue
+        with builder.override(workspace=ws):
+            bpy.ops.workspace.reorder_to_front()
+    return True
+
+
+def _make_activate_step(name):
+    def activate(builder):
+        ws = find_layout(name)
+        if ws is not None:
+            builder.window.workspace = ws
+            log(f"activated {name}")
+        return True
+    activate.__name__ = f"activate_{name}"
+    return activate
+
+
+def _step_back_to_blender(builder):
+    ws = _fallback_workspace()
+    if ws is not None and builder.window.workspace.get(LAYOUT_KEY):
+        builder.window.workspace = ws
+        log(f"back to {ws.name}")
+    return True
+
+
+def _wait_not_nostalgia(builder):
+    current = builder.window.workspace
+    return current is None or not current.get(LAYOUT_KEY)
+
+
+def _step_delete_layouts(builder):
+    for ws in nostalgia_workspaces():
+        name = ws.name
+        with builder.override(workspace=ws):
+            bpy.ops.workspace.delete()
+        log(f"deleted {name}")
+    return True
+
+
+# --------------------------------------------------------------------------
+# Public API
+# --------------------------------------------------------------------------
+
+def enter(context=None):
+    """Nostalgia Mode on: build missing layouts, then show the Model layout."""
+    window = _main_window()
+    if window is None:
+        return False
+    steps = [_step_remember_previous]
+    for name, plan in LAYOUTS:
+        if find_layout(name) is None:
+            steps.extend(_make_layout_steps(name, plan))
+    steps.append(_step_reorder)
+    steps.append(_make_activate_step(DEFAULT_LAYOUT))
+    return _start(window, steps, "enter")
+
+
+def leave(context=None):
+    """Nostalgia Mode off: go back to the Blender workspace used before."""
+    window = _main_window()
+    if window is None:
+        return False
+    return _start(window, [_step_back_to_blender], "leave", replace=True)
+
+
+def rebuild(context=None):
+    window = _main_window()
+    if window is None:
+        return False
+    steps = [_step_remember_previous, _step_back_to_blender, _wait_not_nostalgia, _step_delete_layouts]
+    for name, plan in LAYOUTS:
+        steps.extend(_make_layout_steps(name, plan))
+    steps.append(_step_reorder)
+    steps.append(_make_activate_step(DEFAULT_LAYOUT))
+    return _start(window, steps, "rebuild")
+
+
+def remove(context=None):
+    window = _main_window()
+    if window is None:
+        return False
+    steps = [_step_back_to_blender, _wait_not_nostalgia, _step_delete_layouts]
+    return _start(window, steps, "remove", replace=True)
+
+
+class NST_OT_layout_rebuild(bpy.types.Operator):
+    """Delete and rebuild the Modo layout workspaces"""
+    bl_idname = "nostalgia.layout_rebuild"
+    bl_label = "Rebuild Modo Layout"
+
+    def execute(self, context):
+        if not rebuild(context):
+            self.report({'WARNING'}, "A layout build is already running")
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class NST_OT_layout_remove(bpy.types.Operator):
+    """Remove the Modo layout workspaces from this file"""
+    bl_idname = "nostalgia.layout_remove"
+    bl_label = "Remove Modo Layout"
+
+    def execute(self, context):
+        if not remove(context):
+            self.report({'WARNING'}, "A layout build is already running")
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class NST_OT_layout_clear_log(bpy.types.Operator):
+    """Clear the Nostalgia Layout Log text"""
+    bl_idname = "nostalgia.layout_clear_log"
+    bl_label = "Clear Layout Log"
+
+    def execute(self, context):
+        text = bpy.data.texts.get(LOG_TEXT)
+        if text is not None:
+            text.clear()
+        return {'FINISHED'}
+
+
+classes = (
+    NST_OT_layout_rebuild,
+    NST_OT_layout_remove,
+    NST_OT_layout_clear_log,
+)
