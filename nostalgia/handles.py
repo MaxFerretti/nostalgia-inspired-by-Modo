@@ -376,6 +376,13 @@ def _draw_view():
             shader.uniform_float("color", (*ACCENT, 0.8))
             batch.draw(shader)
 
+    elif state["mode"] == 'BEVEL':
+        top = pivot + state["normal"] * state["shift"]
+        gpu.state.line_width_set(2.0)
+        batch = batch_for_shader(shader, 'LINES', {"pos": [pivot, top]})
+        shader.uniform_float("color", (0.35, 0.58, 1.0, 0.9))
+        batch.draw(shader)
+
     elif state["mode"] == 'ROTATE' and abs(state["angle"]) > 1e-6:
         axis = state["axis"].normalized()
         start = axis.orthogonal().normalized()
@@ -447,6 +454,10 @@ def _draw_pixel():
         for index, label in enumerate("XYZ"):
             width, _height = _text(offset, y, f"{label} {_units(context, delta[index])}", axis_colors[index], small)
             offset += width + 10 * scale
+    elif state["mode"] == 'BEVEL':
+        _text(x, y, f"Inset {_units(context, state['inset'])}", ACCENT, big)
+        _text(x, y - 18 * scale, f"Shift {_units(context, state['shift'])}", (0.45, 0.68, 1.0), big)
+        return
     elif state["mode"] == 'ROTATE':
         _text(x, y, f"{math.degrees(state['angle']):.2f}°", white, big)
     else:

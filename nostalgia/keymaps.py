@@ -80,6 +80,8 @@ BINDINGS = (
             {"name": "NST_MT_pie_action_center"}, "Action Center pie"),
     Binding(VIEWPORT, "wm.call_menu_pie", 'F', {"ctrl": True, "shift": True},
             {"name": "NST_MT_pie_falloff"}, "Falloff pie"),
+    Binding(VIEWPORT, "wm.call_menu_pie", 'SPACE', {"ctrl": True},
+            {"name": "NST_MT_pie_views"}, "Views pie"),
 )
 
 _registered = []

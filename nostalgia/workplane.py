@@ -503,6 +503,24 @@ class NST_OT_workplane_transform(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class NST_OT_view_workplane(bpy.types.Operator):
+    """Look straight down at the workplane"""
+    bl_idname = "nostalgia.view_workplane"
+    bl_label = "View Workplane"
+
+    @classmethod
+    def poll(cls, context):
+        return get_rv3d(context) is not None
+
+    def execute(self, context):
+        rv3d = get_rv3d(context)
+        matrix = effective_matrix(context, rv3d)
+        rv3d.view_rotation = matrix.to_quaternion()
+        rv3d.view_location = matrix.translation
+        tag_redraw_all(context)
+        return {'FINISHED'}
+
+
 classes = (
     NST_WorkplaneSettings,
     NST_OT_workplane_align_selection,
@@ -511,4 +529,5 @@ classes = (
     NST_OT_workplane_from_cursor,
     NST_OT_workplane_lock_current,
     NST_OT_workplane_transform,
+    NST_OT_view_workplane,
 )

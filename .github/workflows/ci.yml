@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Blender as a Python module
+        run: pip install "bpy>=5.0,<6.0" numpy
+
+      - name: Core tests
+        run: python tests/test_core.py
+
+      - name: Falloff tests
+        run: python tests/test_falloff.py
+
+      - name: Handles tests
+        run: python tests/test_handles.py
+
+      - name: Bevel tests
+        run: python tests/test_bevel.py
+
+      - name: Item List tests
+        run: python tests/test_itemlist.py
+
+      - name: Layout tests
+        run: python tests/test_layout.py
+
+      - name: Session tests
+        run: python tests/test_session.py
+
+      - name: Look and feel tests
+        run: python tests/test_lookfeel.py
+
+      - name: Build extension zip
+        run: python scripts/build.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nostalgia-extension
+          path: dist/*.zip

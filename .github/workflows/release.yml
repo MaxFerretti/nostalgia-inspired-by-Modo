@@ -1,0 +1,85 @@
+name: Release
+
+# Push a tag like v0.2.0 to publish a GitHub Release with the installable zip.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Check tag matches manifest version
+        run: |
+          manifest_version=$(grep -E '^version\s*=' nostalgia/blender_manifest.toml | sed -E 's/.*"(.*)".*/\1/')
+          tag_version="${GITHUB_REF_NAME#v}"
+          echo "manifest: $manifest_version  tag: $tag_version"
+          if [ "$manifest_version" != "$tag_version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match manifest version $manifest_version"
+            exit 1
+          fi
+
+      - name: Install Blender as a Python module
+        run: pip install "bpy>=5.0,<6.0" numpy
+
+      - name: Core tests
+        run: python tests/test_core.py
+
+      - name: Falloff tests
+        run: python tests/test_falloff.py
+
+      - name: Handles tests
+        run: python tests/test_handles.py
+
+      - name: Bevel tests
+        run: python tests/test_bevel.py
+
+      - name: Item List tests
+        run: python tests/test_itemlist.py
+
+      - name: Layout tests
+        run: python tests/test_layout.py
+
+      - name: Session tests
+        run: python tests/test_session.py
+
+      - name: Look and feel tests
+        run: python tests/test_lookfeel.py
+
+      - name: Build extension zip
+        run: python scripts/build.py
+
+      - name: Release notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [ -f "RELEASE_NOTES_${GITHUB_REF_NAME}.md" ]; then
+            cp "RELEASE_NOTES_${GITHUB_REF_NAME}.md" notes.md
+          else
+            awk -v v="$version" '
+              $0 ~ "^## \\[" v "\\]" { found = 1; next }
+              found && /^## \[/ { exit }
+              found { print }
+            ' CHANGELOG.md > notes.md
+          fi
+          if [ ! -s notes.md ]; then
+            echo "See the commits of this release." > notes.md
+          fi
+          cat notes.md
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.zip \
+            --title "Nostalgia $GITHUB_REF_NAME" \
+            --notes-file notes.md

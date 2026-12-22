@@ -115,6 +115,25 @@ class NST_MT_pie_action_center(bpy.types.Menu):
             pie.operator("nostalgia.set_action_center", text=label, icon=icon).center = key
 
 
+class NST_MT_pie_views(bpy.types.Menu):
+    bl_label = "Views"
+    bl_idname = "NST_MT_pie_views"
+
+    def draw(self, context):
+        pie = self.layout.menu_pie()
+        # Order: W, E, S, N, NW, NE, SW, SE
+        pie.operator("view3d.view_axis", text="Left", icon='AXIS_SIDE').type = 'LEFT'
+        pie.operator("view3d.view_axis", text="Right", icon='AXIS_SIDE').type = 'RIGHT'
+        pie.operator("view3d.view_axis", text="Bottom", icon='AXIS_TOP').type = 'BOTTOM'
+        pie.operator("view3d.view_axis", text="Top", icon='AXIS_TOP').type = 'TOP'
+        pie.operator("view3d.view_axis", text="Front", icon='AXIS_FRONT').type = 'FRONT'
+        pie.operator("view3d.view_axis", text="Back", icon='AXIS_FRONT').type = 'BACK'
+        pie.operator("view3d.view_camera", text="Camera", icon='CAMERA_DATA')
+        col = pie.column(align=True)
+        col.operator("view3d.view_persportho", text="Perspective / Ortho", icon='VIEW_PERSPECTIVE')
+        col.operator("nostalgia.view_workplane", text="Workplane", icon_value=icons.get("workplane"))
+
+
 class NST_MT_pie_falloff(bpy.types.Menu):
     bl_label = "Falloff"
     bl_idname = "NST_MT_pie_falloff"
@@ -280,6 +299,7 @@ classes = (
     NST_MT_pie_workplane,
     NST_MT_pie_action_center,
     NST_MT_pie_falloff,
+    NST_MT_pie_views,
     NST_PT_main,
     NST_PT_workplane,
     NST_PT_falloff,

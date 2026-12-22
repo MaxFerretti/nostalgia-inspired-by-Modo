@@ -106,8 +106,8 @@ prefs.modo_mode = False
 assert layout.is_building() and layout._builder.label == "remove", "remove (default) must replace enter"
 layout.cancel()
 assert not layout.is_building()
-log_text = bpy.data.texts.get(layout.LOG_TEXT)
-assert log_text is not None and "cancelled" in log_text.as_string()
+with open(layout.log_path(), encoding="utf-8") as handle:
+    assert "cancelled" in handle.read()
 
 addon_utils.disable("nostalgia")
 print("LAYOUT TESTS PASSED")

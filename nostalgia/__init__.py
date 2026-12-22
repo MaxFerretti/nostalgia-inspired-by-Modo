@@ -11,6 +11,7 @@ from bpy.props import EnumProperty, PointerProperty
 
 from . import (
     action_center,
+    bevel,
     draw,
     falloff,
     handles,
@@ -22,6 +23,7 @@ from . import (
     prefs,
     primitives,
     selection,
+    session,
     theme,
     ui,
     workplane,
@@ -32,6 +34,7 @@ _classes = (
     *workplane.classes,
     *falloff.classes,
     *handles.classes,
+    *bevel.classes,
     *action_center.classes,
     *selection.classes,
     *primitives.classes,
@@ -59,6 +62,7 @@ def register():
     itemlist.register()
     hosts.register_properties()
     handles.register()
+    bevel.register()
 
     bpy.types.VIEW3D_HT_header.append(ui.draw_header)
     draw.register()
@@ -78,6 +82,7 @@ def _restore_mode_at_startup():
         return None
     if context.window_manager is None or not context.window_manager.windows:
         return 0.5
+    session.capture(context)
     if addon_prefs.use_modo_theme:
         theme.apply_theme(context)
         theme.redraw_all(context)
@@ -108,6 +113,7 @@ def unregister():
     draw.unregister()
     bpy.types.VIEW3D_HT_header.remove(ui.draw_header)
 
+    bevel.unregister()
     handles.unregister()
     hosts.unregister_properties()
     itemlist.unregister()

@@ -22,9 +22,10 @@ def is_modo_mode(context=None):
 
 def apply_mode(context, prefs):
     """Make Blender match prefs.modo_mode: everything on, or everything back."""
-    from . import keymaps, layout, theme, workplane
+    from . import keymaps, layout, session, theme, workplane
 
     if prefs.modo_mode:
+        session.capture(context)
         keymaps.register_keymaps()
         if prefs.use_modo_theme:
             theme.apply_theme(context)
@@ -34,11 +35,19 @@ def apply_mode(context, prefs):
         keymaps.unregister_keymaps()
         if theme.has_backup():
             theme.restore_theme(context)
+        workplane.apply_floor_visibility(context)
+        # The layout steps end by restoring the session (after the Modo
+        # workspaces are gone); without them, restore right away.
+        started = False
         if prefs.use_modo_layout:
             if prefs.remove_layout_on_leave:
-                layout.remove(context)
+                started = layout.remove(context)
             else:
-                layout.leave(context)
+                started = layout.leave(context)
+        if not started:
+            session.restore(context)
+        theme.redraw_all(context)
+        return
     workplane.apply_floor_visibility(context)
     theme.redraw_all(context)
 
@@ -168,6 +177,8 @@ class NST_AddonPreferences(bpy.types.AddonPreferences):
         row = box.row(align=True)
         row.operator("nostalgia.layout_rebuild", icon='FILE_REFRESH')
         row.operator("nostalgia.layout_remove", icon='TRASH')
+        row = box.row(align=True)
+        row.operator("nostalgia.layout_copy_log", icon='COPYDOWN')
         row.operator("nostalgia.layout_clear_log", icon='X')
 
         col = layout.column(heading="Tools")

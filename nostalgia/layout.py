@@ -8,19 +8,21 @@ Workspaces:
 Blender applies workspace switches and area splits on the next event-loop
 pass, so the build runs as a queue of small steps, one per timer tick.
 
-Every step is logged to the system console and to the Text datablock
-"Nostalgia Layout Log", so a test run can be copied and sent back.
+Every step is logged to the system console and to a log file in the
+extension's user folder (nothing is written into the .blend). "Copy Layout
+Log" in the preferences puts it on the clipboard, ready to be sent back.
 """
 
+import os
 import time
 
 import bpy
 
-from . import hosts
+from . import hosts, session
 from .prefs import get_prefs
 
 LAYOUT_KEY = "nostalgia_layout"
-LOG_TEXT = "Nostalgia Layout Log"
+LOG_FILE = "layout_log.txt"
 TICK = 0.05
 MAX_WAIT_TICKS = 40
 
@@ -48,16 +50,25 @@ _previous_workspace = ""
 # Logging
 # --------------------------------------------------------------------------
 
+def log_path():
+    try:
+        directory = bpy.utils.extension_path_user(__package__, path="", create=True)
+    except (ValueError, TypeError, AttributeError):
+        directory = bpy.utils.user_resource('CONFIG', path="nostalgia", create=True)
+    return os.path.join(directory, LOG_FILE)
+
+
 def log(message):
     prefs = get_prefs()
     if prefs is not None and not prefs.layout_log:
         return
     line = f"[Nostalgia layout {time.strftime('%H:%M:%S')}] {message}"
     print(line)
-    text = bpy.data.texts.get(LOG_TEXT)
-    if text is None:
-        text = bpy.data.texts.new(LOG_TEXT)
-    text.write(line + "\n")
+    try:
+        with open(log_path(), "a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+    except OSError:
+        pass
 
 
 def _describe(area):
@@ -91,6 +102,11 @@ def _main_window():
 
 
 def _fallback_workspace():
+    remembered = session.previous_workspace()
+    if remembered:
+        ws = bpy.data.workspaces.get(remembered)
+        if ws is not None and not ws.get(LAYOUT_KEY):
+            return ws
     if _previous_workspace:
         ws = bpy.data.workspaces.get(_previous_workspace)
         if ws is not None and not ws.get(LAYOUT_KEY):
@@ -297,6 +313,54 @@ def _step_flip_toolbox(builder):
     return True
 
 
+def _host_areas(screen):
+    for area in screen.areas:
+        if area.type != 'NODE_EDITOR':
+            continue
+        tree = area.spaces.active.node_tree
+        if tree is not None and tree.get(hosts.ROLE_KEY):
+            yield area
+
+
+def _sidebar(area):
+    for region in area.regions:
+        if region.type == 'UI':
+            return region
+    return None
+
+
+def _wait_sidebars(builder):
+    """Sidebar sizes are known only after Blender has laid the regions out."""
+    for area in _host_areas(builder.window.screen):
+        region = _sidebar(area)
+        if region is None or region.width <= 1:
+            return False
+    return True
+
+
+def _step_fit_columns(builder):
+    """Make each column exactly as wide as its sidebar: no empty node canvas beside it."""
+    screen = builder.window.screen
+    moved_edges = set()
+    for area in list(_host_areas(screen)):
+        region = _sidebar(area)
+        if region is None:
+            continue
+        excess = area.width - region.width
+        if excess <= 1:
+            continue
+        on_left = area.x <= 1
+        edge_x = area.x + area.width if on_left else area.x
+        if edge_x in moved_edges:
+            continue
+        delta = -excess if on_left else excess
+        with builder.override(area=area):
+            bpy.ops.screen.area_move(x=edge_x, y=area.y + area.height // 2, delta=delta)
+        moved_edges.add(edge_x)
+        log(f"fit column: moved edge at x={edge_x} by {delta}px (sidebar {region.width}px, area was {area.width}px)")
+    return True
+
+
 def _make_layout_steps(name, plan):
     steps = [_make_duplicate_step(name), _wait_active, _close_extra_areas]
     for part, direction, factor, first_role, second_role in plan:
@@ -304,6 +368,9 @@ def _make_layout_steps(name, plan):
         steps.append(_make_resolve_step(first_role, second_role))
     if any('TOOLBOX' in (row[3], row[4]) for row in plan):
         steps.append(_step_flip_toolbox)
+    if any(role in hosts.ROLES for row in plan for role in (row[3], row[4])):
+        steps.append(_wait_sidebars)
+        steps.append(_step_fit_columns)
     return steps
 
 
@@ -344,9 +411,25 @@ def _wait_not_nostalgia(builder):
 def _step_delete_layouts(builder):
     for ws in nostalgia_workspaces():
         name = ws.name
-        with builder.override(workspace=ws):
-            bpy.ops.workspace.delete()
-        log(f"deleted {name}")
+        try:
+            with builder.override(workspace=ws):
+                bpy.ops.workspace.delete()
+        except RuntimeError as error:
+            log(f"could not delete {name}: {error}")
+    leftover = [ws.name for ws in nostalgia_workspaces()]
+    if leftover:
+        builder.state["delete_tries"] = builder.state.get("delete_tries", 0) + 1
+        if builder.state["delete_tries"] < 5:
+            return False
+        log(f"workspaces left after deleting: {leftover}")
+    else:
+        log("Modo workspaces deleted")
+    return True
+
+
+def _step_restore_session(builder):
+    with bpy.context.temp_override(window=builder.window):
+        session.restore(bpy.context)
     return True
 
 
@@ -373,7 +456,8 @@ def leave(context=None):
     window = _main_window()
     if window is None:
         return False
-    return _start(window, [_step_back_to_blender], "leave", replace=True)
+    steps = [_step_back_to_blender, _wait_not_nostalgia, _step_restore_session]
+    return _start(window, steps, "leave", replace=True)
 
 
 def rebuild(context=None):
@@ -392,7 +476,7 @@ def remove(context=None):
     window = _main_window()
     if window is None:
         return False
-    steps = [_step_back_to_blender, _wait_not_nostalgia, _step_delete_layouts]
+    steps = [_step_back_to_blender, _wait_not_nostalgia, _step_delete_layouts, _step_restore_session]
     return _start(window, steps, "remove", replace=True)
 
 
@@ -421,14 +505,32 @@ class NST_OT_layout_remove(bpy.types.Operator):
 
 
 class NST_OT_layout_clear_log(bpy.types.Operator):
-    """Clear the Nostalgia Layout Log text"""
+    """Empty the layout log file"""
     bl_idname = "nostalgia.layout_clear_log"
     bl_label = "Clear Layout Log"
 
     def execute(self, context):
-        text = bpy.data.texts.get(LOG_TEXT)
-        if text is not None:
-            text.clear()
+        try:
+            open(log_path(), "w", encoding="utf-8").close()
+        except OSError as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class NST_OT_layout_copy_log(bpy.types.Operator):
+    """Copy the layout log to the clipboard, ready to paste in a message"""
+    bl_idname = "nostalgia.layout_copy_log"
+    bl_label = "Copy Layout Log"
+
+    def execute(self, context):
+        try:
+            with open(log_path(), encoding="utf-8") as handle:
+                content = handle.read()
+        except OSError:
+            content = ""
+        context.window_manager.clipboard = content
+        self.report({'INFO'}, f"Layout log copied ({content.count(chr(10))} lines)")
         return {'FINISHED'}
 
 
@@ -436,4 +538,5 @@ classes = (
     NST_OT_layout_rebuild,
     NST_OT_layout_remove,
     NST_OT_layout_clear_log,
+    NST_OT_layout_copy_log,
 )

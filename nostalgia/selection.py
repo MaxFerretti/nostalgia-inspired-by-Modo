@@ -114,7 +114,7 @@ class NST_OT_toggle_subd(bpy.types.Operator):
 
 
 class NST_OT_context_bevel(bpy.types.Operator):
-    """Modo-style Bevel: polygon bevel (inset) in polygon mode, edge or vertex bevel otherwise"""
+    """Modo-style Bevel: Polygon Bevel tool in polygon mode, edge or vertex bevel otherwise"""
     bl_idname = "nostalgia.context_bevel"
     bl_label = "Bevel"
 
@@ -124,7 +124,10 @@ class NST_OT_context_bevel(bpy.types.Operator):
 
     def invoke(self, context, event):
         component = _current_component(context)
-        if component == 'FACE':
+        prefs = get_prefs(context)
+        if component == 'FACE' and prefs is not None and prefs.use_nostalgia_handles:
+            bpy.ops.nostalgia.polygon_bevel_tool()
+        elif component == 'FACE':
             bpy.ops.mesh.inset('INVOKE_DEFAULT')
         elif component == 'EDGE':
             bpy.ops.mesh.bevel('INVOKE_DEFAULT', affect='EDGES')
