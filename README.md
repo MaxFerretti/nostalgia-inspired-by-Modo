@@ -9,7 +9,7 @@
 ![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-brightgreen)
 ![Platform: Blender](https://img.shields.io/badge/platform-Blender-E87D0D)
 
-[About](#about) · [Vision](#the-vision) · [Roadmap](#roadmap) · [AI-assisted development](#ai-assisted-development) · [Contributing](#contributing) · [License](#license)
+[About](#about) · [Vision](#the-vision) · [Roadmap](#roadmap) · [Independent development](#independent-clean-room-development) · [AI-assisted development](#ai-assisted-development) · [Getting started](#getting-started) · [Contributing](#contributing) · [License](#license)
 
 </div>
 
@@ -51,22 +51,42 @@ Nostalgia should feel like an alternative way of working *within* Blender, not a
 
 ## Roadmap
 
-> **Project status:** Early development. The items below describe the intended direction, not features that are already available.
+> **Project status:** Early development. **v0.4.0** is the current release: the foundation is in place and usable, and everything is still being refined with feedback from real use.
 
-| Area | Planned functionality |
-| --- | --- |
-| **Workflow switching** | A straightforward way to enable or disable the Nostalgia experience. |
-| **Workspaces** | Dedicated modeling layouts with familiar organization and original visual design. |
-| **Navigation & input** | Configurable shortcuts and viewport navigation inspired by Modo. |
-| **Selection** | Convenient switching between object, vertex, edge, and polygon editing, with intuitive selection behavior. |
-| **Modeling tools** | Context-aware access to Blender's mesh operations and additional tools where needed. |
-| **Action centers** | Unified control over transformation origins and orientations. |
-| **Falloffs** | Flexible, reusable controls for how modeling operations influence geometry. |
-| **Work planes** | Temporary, geometry-aligned coordinate systems for precise modeling. |
-| **Tool composition** | Explore reusable combinations of tools, action centers, and falloffs. |
-| **Compatibility** | Work with Blender's native workflows and explore optional integration with existing community add-ons. |
+| Area | Status | What is there / what is planned |
+| --- | --- | --- |
+| **Workflow switching** | ✅ Available | One switch turns the Nostalgia experience on and off. Switching off restores Blender exactly as it was: theme, workspace, 3D cursor, pivot, orientation, overlays and tools. |
+| **Workspaces** | 🔧 Refining | *Model* and *UV* layouts with a left toolbox and a right column (items, shading, groups, images / properties, display). Proportions and details are being tuned. |
+| **Look & feel** | ✅ Available | Dark theme with an orange accent and original icons, applied only while Nostalgia is on. |
+| **Navigation & input** | ✅ Available | Alt + mouse navigation, Modo-style shortcuts and a views pie. Shortcuts are being checked against real Modo habits. |
+| **Selection** | ✅ Available | Vertices / edges / polygons / items on 1–2–3–5, Space to cycle, loop, ring, grow, shrink, connected. |
+| **Tool handles** | ✅ Available | Move, Rotate, Scale and Transform on W / E / R / T with their own handles and *advanced handles* that show distances, angles and scale while dragging. |
+| **Modeling tools** | 🔧 Growing | A toolbox of about 70 commands (Basic, Mesh Edit, Vertex, Edge, Polygon, Deform) and a live **Polygon Bevel** with Inset and Shift handles. Edge and vertex bevels in the same style are planned. |
+| **Action centers** | ✅ Available | Automatic, Selection, Element, Local, Origin and Workplane presets. |
+| **Falloffs** | ✅ Available | Linear, Radial, Selection and Element falloffs that also drive the tool handles. On-screen handles to shape the falloffs are planned. |
+| **Work planes** | ✅ Available | Automatic workplane that follows the view, or aligned to selection, view or cursor, with its own grid and menu. |
+| **Item list** | ✅ Available | A clean hierarchy with groups, filters, visibility / render / lock columns and Modo-style selection. |
+| **Shader tree** | 📋 Planned | A layer-based material stack that builds Blender's node tree for you. |
+| **Menus** | 📋 Planned | Menu bar and context menus organized the way Modo users expect. |
+| **Tool composition** | 📋 Planned | Reusable combinations of tools, action centers and falloffs. |
+| **Precision** | 📋 Planned | Snapping and typed values while dragging Nostalgia's handles. |
+| **Compatibility** | 🔄 Ongoing | Work alongside Blender's native workflows and explore optional integration with community add-ons. |
 
-The initial priority is a reliable, reversible workflow foundation. More advanced modeling tools will be introduced incrementally as the project matures.
+The priority remains a reliable, reversible foundation. New tools are added incrementally and documented in the [changelog](CHANGELOG.md).
+
+## Independent, clean-room development
+
+Nostalgia is built entirely from scratch. It reproduces the *ideas* and the *way of working* that Modo users know, never Modo's implementation.
+
+- **No reverse engineering.** Modo's software, plug-ins, file formats and data have not been decompiled, disassembled, inspected or analysed in any way.
+- **No Modo code or scripts.** No source code, SDK samples, scripts, kits, configuration files or other code from Modo or Foundry has been used, copied, translated or adapted.
+- **No Modo assets.** No icons, images, themes, sounds, documentation text or other resources from Modo are included. Nostalgia's icons are original artwork, drawn by a script that is part of this repository, and its colors are an independent interpretation.
+- **Reproduced from experience, not from code.** Every feature was written from scratch on top of Blender's public Python API. It is based only on how Modo behaves from a user's point of view: years of personal experience with the software and publicly available descriptions of its workflow.
+- **Familiar names, used descriptively.** Terms such as *workplane*, *falloff*, *action center* or *item list* describe general modeling concepts. They are used so that Modo users can find their way, and do not imply any connection with Foundry.
+
+Contributions must follow the same rules: please do not submit anything derived from Modo's code, scripts or assets, or from reverse engineering of any kind.
+
+If you are a rights holder and believe something in this project should not be here, please [open an issue](https://github.com/MaxFerretti/nostalgia-inspired-by-Modo/issues): it will be reviewed and addressed promptly.
 
 ## Project principles
 
@@ -87,9 +107,13 @@ AI assistance is part of the development process, not a requirement for using th
 
 ## Getting started
 
-Nostalgia is at an early stage. No stable release or supported installation procedure is available yet.
+Nostalgia requires **Blender 5.0 or later**.
 
-Installation instructions, supported Blender versions, and compatibility information will be documented alongside the first usable release.
+1. Download `nostalgia-<version>.zip` from the [latest release](https://github.com/MaxFerretti/nostalgia-inspired-by-Modo/releases/latest).
+2. In Blender, open **Edit → Preferences → Get Extensions**, then **▾ → Install from Disk…** and choose the zip.
+3. Turn on **Nostalgia** with the button in the 3D Viewport header. Turn it off at any time to get your usual Blender back.
+
+Nostalgia is still in early development: expect changes between releases, and please report anything that does not behave as you would expect.
 
 ## Contributing
 
@@ -102,7 +126,7 @@ You don't need to be a developer to contribute. Feedback from artists is just as
 - Report reproducible bugs as development progresses.
 - Contribute code, tests, documentation, or original visual resources.
 
-Please keep contributions respectful, constructive, and consistent with the project's independent implementation and open-source licensing goals.
+Please keep contributions respectful, constructive, and consistent with the project's [independent, clean-room implementation](#independent-clean-room-development) and open-source licensing goals.
 
 ## Acknowledgments
 
@@ -126,7 +150,7 @@ Nostalgia is an independent community project. It is not affiliated with, endors
 
 Modo and Blender are trademarks of their respective owners. References to Modo are intended solely to acknowledge the project's inspiration and describe the modeling workflow it aims to support.
 
-Nostalgia is intended to use independently developed code and original or appropriately licensed assets. No proprietary Modo code, icons, or other resources are to be included.
+Nostalgia contains only independently developed code and original or appropriately licensed assets. No proprietary Modo code, icons or other resources are included: see [Independent, clean-room development](#independent-clean-room-development).
 
 ---
 
