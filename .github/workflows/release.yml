@@ -1,17 +1,27 @@
 name: Release
 
-# Push a tag like v0.2.0 to publish a GitHub Release with the installable zip.
+# Two ways to publish a release:
+#  * push a tag like v0.4.0 (from a computer), or
+#  * GitHub → Actions → Release → "Run workflow" on main (works from a phone too):
+#    the release, and its tag, are made for the version in the manifest.
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
 
@@ -19,15 +29,25 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Check tag matches manifest version
+      - name: Version and tag
+        id: version
         run: |
           manifest_version=$(grep -E '^version\s*=' nostalgia/blender_manifest.toml | sed -E 's/.*"(.*)".*/\1/')
-          tag_version="${GITHUB_REF_NAME#v}"
-          echo "manifest: $manifest_version  tag: $tag_version"
-          if [ "$manifest_version" != "$tag_version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match manifest version $manifest_version"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            tag="$GITHUB_REF_NAME"
+            if [ "${tag#v}" != "$manifest_version" ]; then
+              echo "::error::Tag $tag does not match manifest version $manifest_version"
+              exit 1
+            fi
+          else
+            tag="v$manifest_version"
+          fi
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "::error::Release $tag already exists. Bump the version in blender_manifest.toml first."
             exit 1
           fi
+          echo "manifest: $manifest_version  tag: $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Install Blender as a Python module
         run: pip install "bpy>=5.0,<6.0" numpy
@@ -60,10 +80,12 @@ jobs:
         run: python scripts/build.py
 
       - name: Release notes
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          if [ -f "RELEASE_NOTES_${GITHUB_REF_NAME}.md" ]; then
-            cp "RELEASE_NOTES_${GITHUB_REF_NAME}.md" notes.md
+          version="${TAG#v}"
+          if [ -f "RELEASE_NOTES_${TAG}.md" ]; then
+            cp "RELEASE_NOTES_${TAG}.md" notes.md
           else
             awk -v v="$version" '
               $0 ~ "^## \\[" v "\\]" { found = 1; next }
@@ -78,8 +100,9 @@ jobs:
 
       - name: Publish GitHub Release
         env:
-          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.zip \
-            --title "Nostalgia $GITHUB_REF_NAME" \
-            --notes-file notes.md
+          gh release create "$TAG" dist/*.zip \
+            --title "Nostalgia $TAG" \
+            --notes-file notes.md \
+            --target "$GITHUB_SHA"
