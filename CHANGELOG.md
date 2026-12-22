@@ -4,7 +4,7 @@ All notable changes to Nostalgia - Inspired by Modo are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/).
 
-## [0.4.0] - Unreleased
+## [0.4.0] - 2026-12-22
 
 ### Added
 - **Polygon Bevel tool**, Modo-style (B in polygon mode, or *Polygon Bevel* in the toolbox):
