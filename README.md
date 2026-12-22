@@ -99,7 +99,7 @@ If you are a rights holder and believe something in this project should not be h
 
 ## AI-assisted development
 
-In the interest of transparency, Nostalgia is being developed with the assistance of artificial intelligence, including ChatGPT. AI is used as a collaborative tool for research, architectural discussions, implementation, debugging, testing, and documentation.
+In the interest of transparency, Nostalgia is being developed with the assistance of artificial intelligence, including ChatGPT (OpenAI) and Claude (Anthropic). AI is used as a collaborative tool for research, architectural discussions, implementation, debugging, testing, and documentation.
 
 I believe it is important to openly acknowledge its role rather than present AI-assisted work as entirely human-written. The project's vision and design decisions remain human-led, and AI-generated contributions should be reviewed, tested, and checked for licensing compatibility before being integrated. Responsibility for the project's quality, originality, and maintenance remains with its human maintainers.
 
