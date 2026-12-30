@@ -109,5 +109,11 @@ assert not layout.is_building()
 with open(layout.log_path(), encoding="utf-8") as handle:
     assert "cancelled" in handle.read()
 
+# ---- the column watcher runs while the extension is on, and stops with it
+from nostalgia import layout as _layout  # noqa: E402
+assert bpy.app.timers.is_registered(_layout._watch_columns)
+assert _layout.fit_columns(bpy.context.window_manager.windows[0]) >= 0
 addon_utils.disable("nostalgia")
+assert not bpy.app.timers.is_registered(_layout._watch_columns)
+print("column watcher: OK")
 print("LAYOUT TESTS PASSED")

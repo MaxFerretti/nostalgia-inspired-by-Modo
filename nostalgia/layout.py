@@ -338,27 +338,76 @@ def _wait_sidebars(builder):
     return True
 
 
-def _step_fit_columns(builder):
-    """Make each column exactly as wide as its sidebar: no empty node canvas beside it."""
-    screen = builder.window.screen
+_failed_fits = {}   # (screen, edge x) -> area width a move could not change
+
+
+def fit_columns(window):
+    """Make each column exactly as wide as its sidebar: no empty node canvas beside it.
+
+    Returns the number of edges moved."""
+    screen = window.screen
     moved_edges = set()
     for area in list(_host_areas(screen)):
         region = _sidebar(area)
-        if region is None:
-            continue
+        if region is None or region.width <= 1:
+            continue  # sidebar hidden or not laid out yet
         excess = area.width - region.width
-        if excess <= 1:
+        if excess <= 2:
             continue
         on_left = area.x <= 1
         edge_x = area.x + area.width if on_left else area.x
         if edge_x in moved_edges:
             continue
+        key = (screen.as_pointer(), edge_x)
+        if _failed_fits.get(key) == area.width:
+            continue  # this exact move did nothing last time: do not retry forever
         delta = -excess if on_left else excess
-        with builder.override(area=area):
+        before = area.width
+        with bpy.context.temp_override(window=window, screen=screen, area=area):
             bpy.ops.screen.area_move(x=edge_x, y=area.y + area.height // 2, delta=delta)
         moved_edges.add(edge_x)
-        log(f"fit column: moved edge at x={edge_x} by {delta}px (sidebar {region.width}px, area was {area.width}px)")
+        if area.width == before:
+            _failed_fits[key] = before
+        else:
+            _failed_fits.pop(key, None)
+        log(f"fit column: moved edge at x={edge_x} by {delta}px "
+            f"(sidebar {region.width}px, area {before}px -> {area.width}px)")
+    return len(moved_edges)
+
+
+def _step_fit_columns(builder):
+    fit_columns(builder.window)
     return True
+
+
+WATCH_INTERVAL = 0.5
+
+
+def _watch_columns():
+    """Blender scales areas proportionally when the window is resized (or a file
+    opens in a window of another size), but a sidebar keeps its width: refit."""
+    if _builder is None:
+        wm = bpy.context.window_manager
+        for window in (wm.windows if wm is not None else ()):
+            workspace = window.workspace
+            if workspace is None or not workspace.get(LAYOUT_KEY):
+                continue
+            try:
+                fit_columns(window)
+            except Exception as error:  # never break Blender's event loop
+                log(f"fit column watch failed: {error!r}")
+    return WATCH_INTERVAL
+
+
+def start_watch():
+    if not bpy.app.timers.is_registered(_watch_columns):
+        bpy.app.timers.register(_watch_columns, first_interval=WATCH_INTERVAL, persistent=True)
+
+
+def stop_watch():
+    if bpy.app.timers.is_registered(_watch_columns):
+        bpy.app.timers.unregister(_watch_columns)
+    _failed_fits.clear()
 
 
 def _make_layout_steps(name, plan):

@@ -72,6 +72,7 @@ def register():
         bpy.app.timers.register(_restore_mode_at_startup, first_interval=0.5)
     if _on_load_post not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_on_load_post)
+    layout.start_watch()
 
 
 def _restore_mode_at_startup():
@@ -109,6 +110,7 @@ def unregister():
     if theme.has_backup():
         theme.restore_theme(bpy.context, keep_backup=True)
     layout.cancel()
+    layout.stop_watch()
     keymaps.unregister_keymaps()
     draw.unregister()
     bpy.types.VIEW3D_HT_header.remove(ui.draw_header)

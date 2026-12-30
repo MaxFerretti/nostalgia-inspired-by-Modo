@@ -11,6 +11,18 @@ and this project follows [Semantic Versioning](https://semver.org/).
   while drawing panels). Nostalgia was hiding Blender's own Node Editor sidebar tabs in the
   Modo columns by re-registering and patching Blender's panel classes; it no longer touches
   Blender's classes at all.
+- **Polygon Bevel: side polygons drew black.** Their normals were never recomputed after
+  the handles moved them; they now follow the geometry on every drag.
+- **Polygon Bevel kept editing the previous polygons** after selecting others: the handles
+  moved to the new selection, but the drag still changed the old bevel. A new selection
+  now starts a new bevel.
+- **Modo columns left an empty strip beside their panels** after the window was resized,
+  or when a file opened in a window of another size. The columns now refit to their panels
+  automatically.
+
+### Changed
+- **Polygon Bevel Inset can go negative**: dragging the Inset handle past zero grows the
+  polygons outward instead of stopping.
 
 ### Known limitations
 - Blender's own Node Editor sidebar tabs (Group, Tool, View…) are visible again in the Modo

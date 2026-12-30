@@ -83,7 +83,11 @@ class BevelSession:
         self.b = b[moving]
 
     def matches(self, bm):
-        return len(bm.verts) == self.vertex_count
+        """Same mesh and same selected polygons: a new selection starts a new bevel."""
+        if len(bm.verts) != self.vertex_count:
+            return False
+        selected = {f.index for f in bm.faces if f.select and not f.hide}
+        return selected == set(self.face_indices)
 
     def fit(self, bm):
         """(inset, shift) of the mesh as it is now, or None if it is not this bevel."""
@@ -104,6 +108,9 @@ class BevelSession:
         bm.verts.ensure_lookup_table()
         for index, co in zip(self.indices, positions):
             bm.verts[int(index)].co = co
+        # The new side polygons are created flat (zero area), so their normals
+        # must be recomputed after every move or they draw black.
+        bm.normal_update()
 
     def restore_original(self, ob):
         """Remove the bevel entirely (used when a new bevel ends at zero)."""
@@ -258,7 +265,8 @@ def _on_value_changed(self, context):
 
 
 class NST_BevelSettings(bpy.types.PropertyGroup):
-    inset: FloatProperty(name="Inset", subtype='DISTANCE', unit='LENGTH', min=0.0, soft_max=10.0,
+    inset: FloatProperty(name="Inset", subtype='DISTANCE', unit='LENGTH', soft_min=-10.0, soft_max=10.0,
+                         description="Positive shrinks the polygons inward, negative grows them outward",
                          update=_on_value_changed)
     shift: FloatProperty(name="Shift", subtype='DISTANCE', unit='LENGTH', soft_min=-10.0, soft_max=10.0,
                          update=_on_value_changed)
@@ -297,7 +305,7 @@ class NST_OT_bevel_drag(bpy.types.Operator):
         default='HAUL',
         options={'SKIP_SAVE'},
     )
-    inset: FloatProperty(name="Inset", subtype='DISTANCE', unit='LENGTH', min=0.0)
+    inset: FloatProperty(name="Inset", subtype='DISTANCE', unit='LENGTH')
     shift: FloatProperty(name="Shift", subtype='DISTANCE', unit='LENGTH')
     group: BoolProperty(name="Group Polygons", default=True)
     release_confirm: BoolProperty(options={'SKIP_SAVE', 'HIDDEN'})
@@ -374,7 +382,7 @@ class NST_OT_bevel_drag(bpy.types.Operator):
             step = context.scene.nostalgia_workplane.grid_size / 10.0
             inset = round(inset / step) * step
             shift = round(shift / step) * step
-        self.inset = max(0.0, inset)
+        self.inset = inset
         self.shift = shift
         apply_all(self._entries, self.inset, self.shift)
         self._publish(context)

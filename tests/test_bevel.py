@@ -104,6 +104,35 @@ scene.nostalgia_bevel.shift = 0.75
 assert abs(bevel.find_session(ob)[1][1] - 0.75) < 1e-6
 assert np.abs(positions(ob) - reference(before_mesh, top, 0.1, 0.75, True)).max() < 1e-5
 
+# ---- normals follow the moved geometry (no black side polygons)
+bm = bmesh.from_edit_mesh(ob.data)
+for face in bm.faces:
+    stored = face.normal.copy()
+    assert stored.length > 0.5, "every polygon has a normal"
+    face.normal_update()
+    assert (face.normal - stored).length < 1e-5, "stored normal is up to date"
+print("normals updated after the drag: OK")
+
+# ---- negative inset grows the polygons outward
+scene.nostalgia_bevel.inset = -0.3
+assert abs(bevel.find_session(ob)[1][0] + 0.3) < 1e-6
+assert np.abs(positions(ob) - reference(before_mesh, top, -0.3, 0.75, True)).max() < 1e-5
+scene.nostalgia_bevel.inset = 0.1
+print("negative inset: OK")
+
+# ---- selecting other polygons starts a new bevel on them
+bm = bmesh.from_edit_mesh(ob.data)
+side = max(bm.faces, key=lambda f: f.normal.x)
+select_faces(ob, lambda f: f.index == side.index)
+assert bevel.find_session(ob)[0] is None, "the old bevel must not capture the new selection"
+count = len(bmesh.from_edit_mesh(ob.data).verts)
+bpy.ops.nostalgia.bevel_drag(inset=0.1, shift=0.2)
+assert len(bmesh.from_edit_mesh(ob.data).verts) == count + 4
+session, values = bevel.find_session(ob)
+assert session.face_indices == [side.index]
+select_faces(ob, top)   # back to the cube top for the next checks
+print("new selection -> new bevel: OK")
+
 # ---- changed topology: a new bevel starts
 bpy.ops.mesh.subdivide()
 assert bevel.find_session(ob)[0] is None
