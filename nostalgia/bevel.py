@@ -155,16 +155,20 @@ def find_session(ob):
     return session, values
 
 
-def start_sessions(context, group, allow_new=True):
-    """[(object, session, (inset, shift), is_new)] for every edited mesh with selected polygons."""
+def start_sessions(context, group, allow_new=True, force_new=False):
+    """[(object, session, (inset, shift), is_new)] for every edited mesh with selected polygons.
+
+    force_new: bevel again on top of the current result (Modo: Shift + drag),
+    instead of adjusting the bevel the mesh is showing."""
     result = []
     for ob in context.objects_in_mode:
         if ob.type != 'MESH':
             continue
-        session, values = find_session(ob)
-        if session is not None:
-            result.append((ob, session, values, False))
-            continue
+        if not force_new:
+            session, values = find_session(ob)
+            if session is not None:
+                result.append((ob, session, values, False))
+                continue
         if not allow_new:
             continue
         bm = bmesh.from_edit_mesh(ob.data)
@@ -227,8 +231,11 @@ def selection_frame(context):
             center += mw @ face.calc_center_median()
             normal += nm @ face.normal
             if tangent is None:
+                # Inset handle: from the polygon center out to the middle of an edge,
+                # so dragging it inward insets and outward grows, like a scale.
                 edge = face.edges[0]
-                tangent = (mw @ edge.verts[1].co) - (mw @ edge.verts[0].co)
+                middle = (edge.verts[0].co + edge.verts[1].co) / 2.0
+                tangent = (mw @ middle) - (mw @ face.calc_center_median())
             count += 1
     value = None
     if count:
@@ -236,7 +243,7 @@ def selection_frame(context):
         if normal.length < EPSILON:
             normal = Vector((0.0, 0.0, 1.0))
         normal.normalize()
-        if tangent is None or tangent.cross(normal).length < EPSILON:
+        if tangent is None or tangent.length < EPSILON or tangent.cross(normal).length < EPSILON:
             tangent = normal.orthogonal()
         tangent = (tangent - normal * tangent.dot(normal)).normalized()
         value = (center, normal, tangent)
@@ -308,6 +315,9 @@ class NST_OT_bevel_drag(bpy.types.Operator):
     inset: FloatProperty(name="Inset", subtype='DISTANCE', unit='LENGTH')
     shift: FloatProperty(name="Shift", subtype='DISTANCE', unit='LENGTH')
     group: BoolProperty(name="Group Polygons", default=True)
+    new_bevel: BoolProperty(name="New Bevel",
+                            description="Bevel again on top of the current result instead of adjusting it "
+                                        "(hold Shift when you start dragging)")
     release_confirm: BoolProperty(options={'SKIP_SAVE', 'HIDDEN'})
 
     @classmethod
@@ -315,7 +325,7 @@ class NST_OT_bevel_drag(bpy.types.Operator):
         return context.mode == 'EDIT_MESH'
 
     def execute(self, context):
-        entries = start_sessions(context, self.group)
+        entries = start_sessions(context, self.group, force_new=self.new_bevel)
         if not entries:
             self.report({'WARNING'}, "Select polygons to bevel")
             return {'CANCELLED'}
@@ -330,7 +340,9 @@ class NST_OT_bevel_drag(bpy.types.Operator):
             self.report({'WARNING'}, "Run it from the 3D viewport")
             return {'CANCELLED'}
         self.group = context.scene.nostalgia_bevel.group
-        self._entries = start_sessions(context, self.group)
+        if event.shift:
+            self.new_bevel = True
+        self._entries = start_sessions(context, self.group, force_new=self.new_bevel)
         if not self._entries:
             self.report({'WARNING'}, "Select polygons to bevel")
             return {'CANCELLED'}
@@ -373,7 +385,7 @@ class NST_OT_bevel_drag(bpy.types.Operator):
         elif self.handle == 'INSET':
             now = self._axis_parameter(mouse, self._tangent)
             if now is not None and self._inset_start is not None:
-                inset = self._start_values[0] + now - self._inset_start
+                inset = self._start_values[0] - (now - self._inset_start)
         else:
             delta = mouse - self._start
             inset = self._start_values[0] + delta.x * self._pixel
@@ -535,8 +547,9 @@ class NST_TOOL_polygon_bevel(bpy.types.WorkSpaceTool):
     bl_context_mode = 'EDIT_MESH'
     bl_idname = TOOL_ID
     bl_label = "Nostalgia Polygon Bevel"
-    bl_description = ("Modo Polygon Bevel: drag the blue handle to shift, the orange one to inset, "
-                      "or drag anywhere (left/right inset, up/down shift)")
+    bl_description = ("Modo Polygon Bevel: drag the blue handle to shift, the orange one to inset "
+                      "(inward insets, outward grows), or drag anywhere (left/right inset, up/down shift). "
+                      "Hold Shift when you start dragging to bevel again on top of the result")
     bl_icon = "ops.mesh.inset"
     bl_widget = None
     bl_keymap = (
@@ -545,6 +558,8 @@ class NST_TOOL_polygon_bevel(bpy.types.WorkSpaceTool):
          {"properties": [("toggle", True)]}),
         ("nostalgia.bevel_drag", {"type": 'LEFTMOUSE', "value": 'CLICK_DRAG'},
          {"properties": [("handle", 'HAUL'), ("release_confirm", True)]}),
+        ("nostalgia.bevel_drag", {"type": 'LEFTMOUSE', "value": 'CLICK_DRAG', "shift": True},
+         {"properties": [("handle", 'HAUL'), ("release_confirm", True), ("new_bevel", True)]}),
     )
 
     def draw_settings(context, layout, tool):

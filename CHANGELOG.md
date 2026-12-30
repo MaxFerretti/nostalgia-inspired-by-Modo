@@ -19,9 +19,16 @@ and this project follows [Semantic Versioning](https://semver.org/).
   number row into numpad keys first, so the selection-mode keys are now bound to those too
   (only when Emulate Numpad is on, so a real numpad keeps its views).
 
+### Added
+- **Polygon Bevel: Shift + drag bevels again** on top of the result (on a handle or
+  anywhere in the viewport), so the same polygons can be extruded several times, like
+  Modo. Without Shift a drag keeps adjusting the current bevel.
+
 ### Changed
 - **Polygon Bevel Inset can go negative**: dragging the Inset handle past zero grows the
   polygons outward instead of stopping.
+- **The Inset handle points from the polygon center to an edge**: drag it inward to inset,
+  outward to grow, like a scale.
 
 ## [0.4.1] - 2026-12-30
 

@@ -133,6 +133,34 @@ assert session.face_indices == [side.index]
 select_faces(ob, top)   # back to the cube top for the next checks
 print("new selection -> new bevel: OK")
 
+# ---- Shift: bevel again on top of the result (extrude the same polygon several times)
+ob = fresh_cube()
+select_faces(ob, top)
+bpy.ops.nostalgia.bevel_drag(inset=0.0, shift=0.5)
+count_one = len(bmesh.from_edit_mesh(ob.data).verts)
+bpy.ops.nostalgia.bevel_drag(inset=0.0, shift=0.5)            # no Shift: same bevel adjusted
+assert len(bmesh.from_edit_mesh(ob.data).verts) == count_one
+bpy.ops.nostalgia.bevel_drag(inset=0.0, shift=0.5, new_bevel=True)
+bm = bmesh.from_edit_mesh(ob.data)
+assert len(bm.verts) == count_one + 4, "a second extrusion adds a new ring"
+top_z = max(v.co.z for v in bm.verts)
+assert abs(top_z - 2.0) < 1e-5, f"two 0.5 extrusions on a z=1 face reach z=2, got {top_z}"
+session, values = bevel.find_session(ob)
+assert abs(values[1] - 0.5) < 1e-6
+print("Shift + drag bevels again: OK")
+
+# ---- positive inset shrinks, negative grows (same polygon)
+ob = fresh_cube()
+select_faces(ob, top)
+bpy.ops.nostalgia.bevel_drag(inset=0.25, shift=0.0)
+bm = bmesh.from_edit_mesh(ob.data)
+inner = [f for f in bm.faces if f.select][0]
+assert abs(inner.calc_area() - 1.5 ** 2) < 1e-5, inner.calc_area()
+scene.nostalgia_bevel.inset = -0.25
+inner = [f for f in bmesh.from_edit_mesh(ob.data).faces if f.select][0]
+assert abs(inner.calc_area() - 2.5 ** 2) < 1e-5, inner.calc_area()
+print("inset shrinks / negative inset grows: OK")
+
 # ---- changed topology: a new bevel starts
 bpy.ops.mesh.subdivide()
 assert bevel.find_session(ob)[0] is None
