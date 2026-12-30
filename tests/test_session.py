@@ -8,7 +8,6 @@ import os
 import shutil
 import sys
 import tempfile
-import types
 
 import bpy  # must come before addon_utils
 import addon_utils
@@ -106,15 +105,10 @@ for _ in range(20):
     layout._builder.tick()
 assert session._orientation_exists(scene), "a pre-existing 'Workplane' orientation must survive"
 
-# ---- Blender's Node Editor tabs are hidden in Nostalgia columns only
-host_context = types.SimpleNamespace(space_data=types.SimpleNamespace(type='NODE_EDITOR', tree_type=hosts.TREE_ID))
-patched = {cls.__name__: cls for cls, _orig, _re in hosts._patched}
-for name in ("NODE_PT_active_tool", "NODE_PT_annotation", "NODE_PT_node_tree_properties"):
-    assert name in patched, name
-    assert patched[name].poll(host_context) is False, name
-assert "poll" in bpy.types.NODE_PT_active_tool.__dict__
-print("filtered Blender panels:", len(hosts._patched))
+# ---- Nostalgia must never modify Blender's own panel classes: re-registering
+# or patching them crashed Blender 5.2 (EXCEPTION_ACCESS_VIOLATION in panel_poll).
+assert "poll" not in bpy.types.NODE_PT_active_tool.__dict__
+assert not hasattr(hosts, "install_panel_filter")
 
 addon_utils.disable("nostalgia")
-assert "poll" not in bpy.types.NODE_PT_active_tool.__dict__, "filter must be removed with the extension"
 print("SESSION TESTS PASSED")

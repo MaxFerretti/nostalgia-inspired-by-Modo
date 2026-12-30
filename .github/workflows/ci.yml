@@ -8,6 +8,11 @@ on:
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        blender: ["5.2.*", "5.3.*"]
+    name: tests (Blender ${{ matrix.blender }})
     steps:
       - uses: actions/checkout@v4
 
@@ -16,7 +21,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install Blender as a Python module
-        run: pip install "bpy>=5.0,<6.0" numpy
+        run: pip install "bpy==${{ matrix.blender }}" numpy
 
       - name: Core tests
         run: python tests/test_core.py
@@ -46,6 +51,7 @@ jobs:
         run: python scripts/build.py
 
       - uses: actions/upload-artifact@v4
+        if: matrix.blender == '5.3.*'
         with:
           name: nostalgia-extension
           path: dist/*.zip

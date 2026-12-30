@@ -4,6 +4,18 @@ All notable changes to Nostalgia - Inspired by Modo are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-12-30
+
+### Fixed
+- **Blender crashed when switching to Nostalgia** (seen on Blender 5.2: access violation
+  while drawing panels). Nostalgia was hiding Blender's own Node Editor sidebar tabs in the
+  Modo columns by re-registering and patching Blender's panel classes; it no longer touches
+  Blender's classes at all.
+
+### Known limitations
+- Blender's own Node Editor sidebar tabs (Group, Tool, View…) are visible again in the Modo
+  columns, next to Nostalgia's tabs.
+
 ## [0.4.0] - 2026-12-22
 
 ### Added
@@ -177,6 +189,7 @@ First public release. Requires Blender 5.0 or later (developed and tested on 5.3
 - Hotkeys are a starting proposal and should be checked against your Modo configuration.
 - The Shader Tree is not included yet.
 
+[0.4.1]: https://github.com/MaxFerretti/nostalgia-inspired-by-Modo/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/MaxFerretti/nostalgia-inspired-by-Modo/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/MaxFerretti/nostalgia-inspired-by-Modo/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/MaxFerretti/nostalgia-inspired-by-Modo/releases/tag/v0.3.0

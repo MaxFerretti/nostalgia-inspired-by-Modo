@@ -483,88 +483,13 @@ classes = (
 )
 
 
-# --------------------------------------------------------------------------
-# Keep Blender's own Node Editor sidebar tabs out of the Nostalgia columns
-# --------------------------------------------------------------------------
-
-_patched = []      # (class, original poll classmethod or None)
-
-
-def _in_host(context):
-    space = getattr(context, "space_data", None)
-    return space is not None and space.type == 'NODE_EDITOR' and space.tree_type == TREE_ID
-
-
-def _blender_sidebar_panels():
-    ours = {cls.__name__ for cls in classes}
-    found = []
-    for name in dir(bpy.types):
-        cls = getattr(bpy.types, name, None)
-        if not isinstance(cls, type) or not issubclass(cls, bpy.types.Panel):
-            continue
-        if name in ours or getattr(cls, "bl_space_type", "") != 'NODE_EDITOR':
-            continue
-        if getattr(cls, "bl_region_type", "") != 'UI' or getattr(cls, "bl_parent_id", ""):
-            continue
-        found.append(cls)
-    return found
-
-
-def install_panel_filter():
-    """Hide Blender's Node Editor sidebar panels (Group, Tool, View, Node...) in
-    Nostalgia columns only. Panels with a poll get it wrapped; panels without
-    one are re-registered once with a poll (Blender reads 'has poll' at
-    registration)."""
-    if _patched:
-        return
-    for cls in _blender_sidebar_panels():
-        original = cls.__dict__.get("poll")
-        if original is not None:
-            function = original.__func__
-
-            def wrapped(panel_cls, context, _function=function):
-                if _in_host(context):
-                    return False
-                return _function(panel_cls, context)
-
-            cls.poll = classmethod(wrapped)
-            _patched.append((cls, original, False))
-        else:
-            def added(panel_cls, context):
-                return not _in_host(context)
-
-            try:
-                bpy.utils.unregister_class(cls)
-                cls.poll = classmethod(added)
-                bpy.utils.register_class(cls)
-                _patched.append((cls, None, True))
-            except (RuntimeError, ValueError) as error:
-                print(f"[Nostalgia] could not filter panel {cls.__name__}: {error}")
-
-
-def uninstall_panel_filter():
-    for cls, original, reregistered in reversed(_patched):
-        try:
-            if reregistered:
-                bpy.utils.unregister_class(cls)
-                del cls.poll
-                bpy.utils.register_class(cls)
-            else:
-                cls.poll = original
-        except (RuntimeError, ValueError, AttributeError) as error:
-            print(f"[Nostalgia] could not restore panel {cls.__name__}: {error}")
-    _patched.clear()
-
-
 def register_properties():
-    install_panel_filter()
     bpy.types.Scene.nostalgia_right_tab = EnumProperty(name="Tab", items=RIGHT_TABS, default='ITEMS')
     bpy.types.Scene.nostalgia_property_tab = EnumProperty(name="Tab", items=PROPERTY_TABS, default='PROPERTIES')
     bpy.types.Scene.nostalgia_image_index = IntProperty(default=0)
 
 
 def unregister_properties():
-    uninstall_panel_filter()
     del bpy.types.Scene.nostalgia_image_index
     del bpy.types.Scene.nostalgia_property_tab
     del bpy.types.Scene.nostalgia_right_tab
