@@ -125,6 +125,24 @@ def describe_key(binding):
     return " + ".join(parts)
 
 
+# With "Emulate Numpad" on, Blender turns the number row into numpad keys
+# before any keymap sees them, so 1/2/3/5 must also be bound as numpad keys.
+NUMPAD_TWINS = {'ONE': 'NUMPAD_1', 'TWO': 'NUMPAD_2', 'THREE': 'NUMPAD_3', 'FIVE': 'NUMPAD_5'}
+
+
+def _emulate_numpad():
+    try:
+        return bool(bpy.context.preferences.inputs.use_emulate_numpad)
+    except AttributeError:
+        return False
+
+
+def _keys(binding):
+    yield binding.key
+    if binding.key in NUMPAD_TWINS and _emulate_numpad():
+        yield NUMPAD_TWINS[binding.key]
+
+
 def register_keymaps():
     if _registered:
         return
@@ -140,17 +158,18 @@ def register_keymaps():
             continue
         for km_name, space_type in binding.keymaps:
             km = kc.keymaps.new(name=km_name, space_type=space_type)
-            kmi = km.keymap_items.new(
-                idname,
-                binding.key,
-                'PRESS',
-                ctrl=binding.mods.get("ctrl", False),
-                alt=binding.mods.get("alt", False),
-                shift=binding.mods.get("shift", False),
-            )
-            for name, value in binding.props.items():
-                setattr(kmi.properties, name, value)
-            _registered.append((km, kmi))
+            for key in _keys(binding):
+                kmi = km.keymap_items.new(
+                    idname,
+                    key,
+                    'PRESS',
+                    ctrl=binding.mods.get("ctrl", False),
+                    alt=binding.mods.get("alt", False),
+                    shift=binding.mods.get("shift", False),
+                )
+                for name, value in binding.props.items():
+                    setattr(kmi.properties, name, value)
+                _registered.append((km, kmi))
 
 
 def unregister_keymaps():

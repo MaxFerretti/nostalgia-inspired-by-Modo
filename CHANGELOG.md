@@ -4,13 +4,9 @@ All notable changes to Nostalgia - Inspired by Modo are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/).
 
-## [0.4.1] - 2026-12-30
+## [0.4.2] - 2026-12-30
 
 ### Fixed
-- **Blender crashed when switching to Nostalgia** (seen on Blender 5.2: access violation
-  while drawing panels). Nostalgia was hiding Blender's own Node Editor sidebar tabs in the
-  Modo columns by re-registering and patching Blender's panel classes; it no longer touches
-  Blender's classes at all.
 - **Polygon Bevel: side polygons drew black.** Their normals were never recomputed after
   the handles moved them; they now follow the geometry on every drag.
 - **Polygon Bevel kept editing the previous polygons** after selecting others: the handles
@@ -19,10 +15,21 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - **Modo columns left an empty strip beside their panels** after the window was resized,
   or when a file opened in a window of another size. The columns now refit to their panels
   automatically.
+- **1 / 2 / 3 / 5 did nothing with Blender's "Emulate Numpad" on**: Blender turns the
+  number row into numpad keys first, so the selection-mode keys are now bound to those too
+  (only when Emulate Numpad is on, so a real numpad keeps its views).
 
 ### Changed
 - **Polygon Bevel Inset can go negative**: dragging the Inset handle past zero grows the
   polygons outward instead of stopping.
+
+## [0.4.1] - 2026-12-30
+
+### Fixed
+- **Blender crashed when switching to Nostalgia** (seen on Blender 5.2: access violation
+  while drawing panels). Nostalgia was hiding Blender's own Node Editor sidebar tabs in the
+  Modo columns by re-registering and patching Blender's panel classes; it no longer touches
+  Blender's classes at all.
 
 ### Known limitations
 - Blender's own Node Editor sidebar tabs (Group, Tool, View…) are visible again in the Modo
@@ -201,6 +208,7 @@ First public release. Requires Blender 5.0 or later (developed and tested on 5.3
 - Hotkeys are a starting proposal and should be checked against your Modo configuration.
 - The Shader Tree is not included yet.
 
+[0.4.2]: https://github.com/MaxFerretti/nostalgia-inspired-by-Modo/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/MaxFerretti/nostalgia-inspired-by-Modo/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/MaxFerretti/nostalgia-inspired-by-Modo/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/MaxFerretti/nostalgia-inspired-by-Modo/compare/v0.3.0...v0.3.1
